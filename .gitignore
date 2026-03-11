@@ -1,0 +1,36 @@
+# 日志文件
+bin/
+node_modules/
+dist/
+dist-ssr/
+*.local
+
+# 编辑器与 IDE 配置文件
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# 依赖锁文件（如果团队统一管理，可以视情况保留）
+# package-lock.json
+# yarn.lock
+# pnpm-lock.yaml
+
+# 环境变量文件（包含敏感信息，严禁提交）
+.env
+.env.local
+.env.*.local
+
+# 编译缓存与测试报告
+.cache/
+.npm/
+coverage/
+test-results/
+
+# 系统相关文件
+Thumbs.db
