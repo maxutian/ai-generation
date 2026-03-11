@@ -70,6 +70,29 @@
           </div>
         </div>
 
+        <!-- 模型选择 -->
+        <div class="model-selector">
+          <div class="prompt-label" style="margin-bottom:8px">模型</div>
+          <div class="model-options">
+            <div
+              v-for="m in IMAGE_MODELS" :key="m.id"
+              class="model-option"
+              :class="{ active: selectedModel === m.id }"
+              @click="selectedModel = m.id"
+            >
+              <div class="model-option-top">
+                <span class="model-name">{{ m.name }}</span>
+                <span class="model-tag" :class="`tag-${m.tag}`">{{ m.tag }}</span>
+              </div>
+              <div class="model-desc">{{ m.desc }}</div>
+              <div class="model-meta">
+                <span class="model-speed">⚡ {{ m.speed }}</span>
+                <span class="model-stars">{{ '★'.repeat(m.quality) }}{{ '☆'.repeat(3 - m.quality) }}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <!-- 提示词 -->
         <div class="prompt-area">
           <div class="prompt-label">提示词 <span class="optional">（无参考图时必填）</span></div>
@@ -87,18 +110,20 @@
 
         <!-- 参数配置 -->
         <div class="config-row">
-          <div class="config-item">
-            <label>宽高比</label>
-            <el-select v-model="aspectRatio" size="small">
-              <el-option v-for="r in ASPECT_RATIOS" :key="r" :label="r" :value="r" />
-            </el-select>
-          </div>
-          <div class="config-item">
-            <label>分辨率</label>
-            <el-select v-model="resolution" size="small">
-              <el-option v-for="r in RESOLUTIONS" :key="r" :label="r" :value="r" />
-            </el-select>
-          </div>
+          <template v-if="currentModel?.supportsRes">
+            <div class="config-item">
+              <label>宽高比</label>
+              <el-select v-model="aspectRatio" size="small">
+                <el-option v-for="r in ASPECT_RATIOS" :key="r" :label="r" :value="r" />
+              </el-select>
+            </div>
+            <div class="config-item">
+              <label>分辨率</label>
+              <el-select v-model="resolution" size="small">
+                <el-option v-for="r in RESOLUTIONS" :key="r" :label="r" :value="r" />
+              </el-select>
+            </div>
+          </template>
           <div class="config-item">
             <label>生成数量</label>
             <el-input-number
@@ -220,10 +245,12 @@ import {
 } from '@element-plus/icons-vue'
 import {
   generateMultiple, downloadImage,
-  MAX_REFERENCE_IMAGES, RESOLUTIONS, ASPECT_RATIOS
+  MAX_REFERENCE_IMAGES, RESOLUTIONS, ASPECT_RATIOS, IMAGE_MODELS
 } from '@/api/imageStudio'
 
 // ── 状态 ──────────────────────────────────────────────────────────────────────
+const selectedModel  = ref('gemini-3.1-flash-image-preview')
+const currentModel   = computed(() => IMAGE_MODELS.find(m => m.id === selectedModel.value))
 const uploadedFiles  = ref([])
 const results        = ref([])          // 已完成的图片
 const isProcessing   = ref(false)
@@ -280,6 +307,7 @@ const handleGenerate = async () => {
 
   try {
     const settled = await generateMultiple({
+      model:       selectedModel.value,
       files:       uploadedFiles.value.map(f => f.raw),  // 空数组时 API 走纯文字生图
       prompt:      prompt.value,
       aspectRatio: aspectRatio.value,
@@ -342,7 +370,7 @@ const clearResults = () => {
 
 <style scoped>
 /* ── 整体布局 ──────────────────────────────────────────────────────────────── */
-.studio-page { padding: 24px; height: 100%; display: flex; flex-direction: column; gap: 20px; }
+.studio-page { padding: 24px; display: flex; flex-direction: column; gap: 20px; }
 
 .studio-header {
   display: flex; align-items: center; justify-content: space-between;
@@ -360,16 +388,18 @@ const clearResults = () => {
 .header-actions   { display: flex; gap: 10px; }
 
 .studio-body {
-  flex: 1; display: grid;
-  grid-template-columns: 340px 1fr;
-  gap: 20px; min-height: 0;
+  display: grid;
+  grid-template-columns: 360px 1fr;
+  gap: 20px;
+  align-items: start;
 }
 
 /* ── 左侧面板 ─────────────────────────────────────────────────────────────── */
 .upload-panel {
   background: #fff; border-radius: 16px;
   padding: 20px; display: flex; flex-direction: column; gap: 16px;
-  box-shadow: 0 2px 12px rgba(0,0,0,.06); overflow-y: auto;
+  box-shadow: 0 2px 12px rgba(0,0,0,.06);
+  position: sticky; top: 16px;
 }
 
 .panel-head {
@@ -435,6 +465,32 @@ const clearResults = () => {
 .add-btn-inner:hover { border-color: #0ea5e9; color: #0ea5e9; }
 .add-btn-inner .el-icon { font-size: 18px; }
 
+/* 模型选择 */
+.model-options { display: flex; flex-direction: column; gap: 8px; }
+.model-option {
+  border: 1.5px solid #e2e8f0; border-radius: 10px;
+  padding: 10px 12px; cursor: pointer; transition: all .2s;
+  background: #fafafa;
+}
+.model-option:hover { border-color: #0ea5e9; background: #f0f9ff; }
+.model-option.active {
+  border-color: #0ea5e9; background: #f0f9ff;
+  box-shadow: 0 0 0 3px rgba(14,165,233,.12);
+}
+.model-option-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 3px; }
+.model-name { font-size: 13px; font-weight: 600; color: #1e293b; }
+.model-tag {
+  font-size: 10px; font-weight: 700; padding: 1px 6px;
+  border-radius: 4px; letter-spacing: .3px;
+}
+.tag-推荐 { background: #dbeafe; color: #1d4ed8; }
+.tag-最强 { background: #fce7f3; color: #9d174d; }
+.tag-极速 { background: #d1fae5; color: #065f46; }
+.model-desc { font-size: 11px; color: #64748b; margin-bottom: 5px; }
+.model-meta { display: flex; align-items: center; justify-content: space-between; }
+.model-speed { font-size: 11px; color: #0ea5e9; font-weight: 500; }
+.model-stars { font-size: 11px; color: #f59e0b; letter-spacing: 1px; }
+
 /* 提示词 */
 .prompt-area { display: flex; flex-direction: column; gap: 8px; }
 .prompt-label { font-size: 13px; font-weight: 500; color: #374151; }
@@ -471,7 +527,7 @@ const clearResults = () => {
 .result-panel {
   background: #fff; border-radius: 16px;
   padding: 20px; display: flex; flex-direction: column; gap: 16px;
-  box-shadow: 0 2px 12px rgba(0,0,0,.06); overflow-y: auto;
+  box-shadow: 0 2px 12px rgba(0,0,0,.06);
 }
 
 .panel-head-right { display: flex; align-items: center; gap: 8px; }

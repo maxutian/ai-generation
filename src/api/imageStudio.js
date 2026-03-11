@@ -8,7 +8,37 @@
 import { GoogleGenAI } from '@google/genai'
 
 const API_KEY = import.meta.env.VITE_GEMINI_API_KEY || ''
-const MODEL   = 'gemini-3-pro-image-preview'
+
+// ── 可用模型 ──────────────────────────────────────────────────────────────────
+export const IMAGE_MODELS = [
+  {
+    id:          'gemini-3.1-flash-image-preview',
+    name:        'Nano Banana 2',
+    desc:        '速度快 · 质量接近Pro · 有免费额度',
+    speed:       '~5s',
+    quality:     3,      // 1-3 星
+    supportsRes: true,   // 支持分辨率选项
+    tag:         '推荐',
+  },
+  {
+    id:          'gemini-3-pro-image-preview',
+    name:        'Nano Banana Pro',
+    desc:        '最高质量 · 支持14张参考图 · 思考模式',
+    speed:       '~10s',
+    quality:     3,
+    supportsRes: true,
+    tag:         '最强',
+  },
+  {
+    id:          'gemini-2.5-flash-image',
+    name:        'Nano Banana',
+    desc:        '极速低延迟 · 最低成本 · 仅1K分辨率',
+    speed:       '~3s',
+    quality:     2,
+    supportsRes: false,  // 不支持分辨率/宽高比选项
+    tag:         '极速',
+  },
+]
 
 export const MAX_REFERENCE_IMAGES = 14
 export const RESOLUTIONS   = ['1K', '2K', '4K']
@@ -43,19 +73,19 @@ function base64ToObjectUrl(base64, mimeType) {
  * @param {{ files, prompt, aspectRatio, resolution }}
  * @returns {Promise<{ images: Array<{id,url,mimeType,base64}>, description: string }>}
  */
-export async function generateWithReferenceImages({ files, prompt, aspectRatio = '1:1', resolution = '1K' }) {
+export async function generateWithReferenceImages({ model, files, prompt, aspectRatio = '1:1', resolution = '1K' }) {
   if (!API_KEY) throw new Error('请在 .env 中配置 VITE_GEMINI_API_KEY')
   if (!prompt?.trim() && !files?.length) throw new Error('请输入提示词或上传参考图')
   if (files?.length > MAX_REFERENCE_IMAGES) throw new Error(`最多支持 ${MAX_REFERENCE_IMAGES} 张参考图`)
 
-  const ai = new GoogleGenAI({ apiKey: API_KEY })
+  const ai       = new GoogleGenAI({ apiKey: API_KEY })
+  const modelId  = model || 'gemini-3.1-flash-image-preview'
+  const modelDef = IMAGE_MODELS.find(m => m.id === modelId)
 
-  // 有图：转 base64；无图：空数组
   const imageDataList = files?.length
     ? await Promise.all(files.map(f => fileToBase64(f)))
     : []
 
-  // 构建 parts：文字在前，图片在后（有图时才加）
   const textContent = prompt?.trim() || (
     imageDataList.length > 1
       ? `请基于这 ${imageDataList.length} 张参考图，生成一张风格统一的全新变体图片`
@@ -69,12 +99,17 @@ export async function generateWithReferenceImages({ files, prompt, aspectRatio =
     }))
   ]
 
+  // gemini-2.5-flash-image 不支持 imageConfig
+  const imageConfig = modelDef?.supportsRes
+    ? { aspectRatio, imageSize: resolution }
+    : undefined
+
   const response = await ai.models.generateContent({
-    model: MODEL,
+    model: modelId,
     contents: [{ role: 'user', parts }],
     config: {
       responseModalities: ['TEXT', 'IMAGE'],
-      imageConfig: { aspectRatio, imageSize: resolution },
+      ...(imageConfig ? { imageConfig } : {}),
     },
   })
 
@@ -99,9 +134,9 @@ export async function generateWithReferenceImages({ files, prompt, aspectRatio =
 /**
  * 并发生成 count 张，每完成一张立即触发回调（流式展示效果）
  */
-export async function generateMultiple({ files, prompt, aspectRatio, resolution, count = 1, onOneFinished }) {
+export async function generateMultiple({ model, files, prompt, aspectRatio, resolution, count = 1, onOneFinished }) {
   const tasks = Array.from({ length: count }, (_, i) =>
-    generateWithReferenceImages({ files, prompt, aspectRatio, resolution })
+    generateWithReferenceImages({ model, files, prompt, aspectRatio, resolution })
       .then(result => { onOneFinished?.(result, i); return result })
   )
   return Promise.allSettled(tasks)
