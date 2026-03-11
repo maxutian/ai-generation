@@ -1,0 +1,571 @@
+<template>
+  <div class="studio-page">
+
+    <!-- 顶部标题栏 -->
+    <div class="studio-header">
+      <div class="header-title">
+        <div class="title-icon"><el-icon><MagicStick /></el-icon></div>
+        <div>
+          <h2>AI 图片工作台</h2>
+          <p>上传最多 14 张参考图，Gemini 3 Pro 实时生成结果</p>
+        </div>
+      </div>
+      <div class="header-actions" v-if="results.length">
+        <el-button :icon="Download" @click="downloadAll">
+          批量下载 ({{ results.length }})
+        </el-button>
+        <el-button type="danger" plain :icon="Delete" @click="clearResults">清空结果</el-button>
+      </div>
+    </div>
+
+    <!-- 主工作区 -->
+    <div class="studio-body">
+
+      <!-- 左侧：上传 + 配置 -->
+      <div class="upload-panel">
+
+        <!-- 上传区 -->
+        <div class="panel-head">
+          <span class="panel-title">参考图片</span>
+          <el-tag size="small" :type="uploadedFiles.length >= MAX_REFERENCE_IMAGES ? 'danger' : 'info'">
+            {{ uploadedFiles.length }} / {{ MAX_REFERENCE_IMAGES }} 张
+          </el-tag>
+        </div>
+
+        <el-upload
+          v-show="!uploadedFiles.length"
+          class="upload-dragger" drag multiple
+          :auto-upload="false" accept="image/*"
+          :on-change="handleFileChange" :show-file-list="false"
+        >
+          <div class="upload-placeholder">
+            <div class="upload-icon-wrap">
+              <el-icon class="upload-icon"><UploadFilled /></el-icon>
+            </div>
+            <p class="upload-text">拖拽图片到此处，或 <em>点击上传</em></p>
+            <p class="upload-hint">支持 JPG、PNG、WEBP，最多 {{ MAX_REFERENCE_IMAGES }} 张参考图</p>
+          </div>
+        </el-upload>
+
+        <div v-if="uploadedFiles.length" class="uploaded-list">
+          <div class="uploaded-grid">
+            <div
+              v-for="(file, idx) in uploadedFiles" :key="file.uid"
+              class="upload-thumb"
+            >
+              <img :src="file.preview" :alt="file.name" />
+              <div class="thumb-index">{{ idx + 1 }}</div>
+              <el-icon class="thumb-remove" @click="removeFile(idx)"><Close /></el-icon>
+            </div>
+            <el-upload
+              v-if="uploadedFiles.length < MAX_REFERENCE_IMAGES"
+              class="upload-add-btn" multiple :auto-upload="false"
+              accept="image/*" :on-change="handleFileChange" :show-file-list="false"
+            >
+              <div class="add-btn-inner">
+                <el-icon><Plus /></el-icon>
+                <span>添加</span>
+              </div>
+            </el-upload>
+          </div>
+        </div>
+
+        <!-- 提示词 -->
+        <div class="prompt-area">
+          <div class="prompt-label">生成提示词 <span class="optional">（选填）</span></div>
+          <el-input
+            v-model="prompt" type="textarea" :rows="3" resize="none"
+            placeholder="例如：把这些人物放在赛博朋克城市背景中，霓虹灯光效果..."
+          />
+          <div class="prompt-tags">
+            <el-tag
+              v-for="tag in promptTags" :key="tag" size="small"
+              class="prompt-tag" @click="appendTag(tag)"
+            >{{ tag }}</el-tag>
+          </div>
+        </div>
+
+        <!-- 参数配置 -->
+        <div class="config-row">
+          <div class="config-item">
+            <label>宽高比</label>
+            <el-select v-model="aspectRatio" size="small">
+              <el-option v-for="r in ASPECT_RATIOS" :key="r" :label="r" :value="r" />
+            </el-select>
+          </div>
+          <div class="config-item">
+            <label>分辨率</label>
+            <el-select v-model="resolution" size="small">
+              <el-option v-for="r in RESOLUTIONS" :key="r" :label="r" :value="r" />
+            </el-select>
+          </div>
+          <div class="config-item">
+            <label>生成数量</label>
+            <el-input-number
+              v-model="generateCount" size="small"
+              :min="1" :max="20" :step="1" controls-position="right"
+              style="width:100%"
+            />
+          </div>
+        </div>
+
+        <!-- 生成按钮 -->
+        <el-button
+          type="primary" class="generate-btn"
+          :loading="isProcessing" :disabled="!uploadedFiles.length || isProcessing"
+          @click="handleGenerate"
+        >
+          <el-icon v-if="!isProcessing"><MagicStick /></el-icon>
+          {{ isProcessing ? `生成中... (${doneCount}/${generateCount})` : `开始生成 ${generateCount} 张` }}
+        </el-button>
+
+        <!-- 提示说明 -->
+        <div class="api-note">
+          <el-icon><Picture /></el-icon>
+          <span>每次调用传入全部参考图，并发生成 <strong>{{ generateCount }} 张</strong>变体，完成一张立即展示</span>
+        </div>
+      </div>
+
+      <!-- 右侧：结果区 -->
+      <div class="result-panel">
+        <div class="panel-head">
+          <span class="panel-title">生成结果</span>
+          <div class="panel-head-right">
+            <el-tag v-if="results.length" size="small" type="success">{{ results.length }} 张</el-tag>
+            <el-tag v-if="isProcessing" size="small" type="warning" class="generating-tag">
+              <el-icon class="spin"><Loading /></el-icon>
+              生成中 {{ doneCount }}/{{ generateCount }}
+            </el-tag>
+          </div>
+        </div>
+
+        <!-- 空状态 -->
+        <div v-if="!results.length && !isProcessing" class="result-empty">
+          <div class="empty-illustration">
+            <div class="empty-circle c1"></div>
+            <div class="empty-circle c2"></div>
+            <div class="empty-circle c3"></div>
+            <el-icon class="empty-icon"><Picture /></el-icon>
+          </div>
+          <p>上传参考图并点击「开始生成」</p>
+          <p class="empty-sub">每次调用生成 1 张变体，并发 N 次 · 完成一张立即展示一张</p>
+        </div>
+
+        <!-- 生成中骨架屏（未完成的槽位） -->
+        <div v-if="isProcessing || results.length" class="result-grid">
+
+          <!-- 已完成的结果卡 -->
+          <transition-group name="result-fade">
+            <div
+              v-for="img in results" :key="img.id"
+              class="result-card result-card--done"
+            >
+              <div class="result-img-wrap" @click="openPreview(img)">
+                <img :src="img.url" loading="lazy" />
+                <div class="result-badge">变体 {{ img.variantIndex }}</div>
+                <div class="result-mask">
+                  <el-icon class="mask-zoom"><ZoomIn /></el-icon>
+                </div>
+              </div>
+              <div class="result-meta" v-if="img.description">
+                <p class="result-desc">{{ img.description }}</p>
+              </div>
+              <div class="result-actions">
+                <el-tooltip content="预览"><el-button circle size="small" :icon="ZoomIn" @click="openPreview(img)" /></el-tooltip>
+                <el-tooltip content="下载"><el-button circle size="small" :icon="Download" @click="downloadOne(img)" /></el-tooltip>
+                <el-tooltip content="删除"><el-button circle size="small" :icon="Delete" type="danger" plain @click="removeResult(img.id)" /></el-tooltip>
+              </div>
+            </div>
+          </transition-group>
+
+          <!-- 骨架屏：剩余待生成的槽位 -->
+          <div
+            v-for="i in pendingCount" :key="`pending-${i}`"
+            class="result-card result-card--loading"
+          >
+            <div class="skeleton-img">
+              <div class="skeleton-spinner">
+                <div class="spinner-ring"></div>
+                <el-icon class="spinner-icon"><MagicStick /></el-icon>
+              </div>
+              <p class="skeleton-text">Gemini 生成中...</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- 描述文字（如果模型返回了解释） -->
+        <div v-if="lastDescription" class="generation-desc">
+          <el-icon><Picture /></el-icon>
+          <span>{{ lastDescription }}</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 大图预览 -->
+    <el-image-viewer
+      v-if="previewVisible"
+      :url-list="previewUrlList"
+      :initial-index="previewIndex"
+      @close="previewVisible = false"
+    />
+  </div>
+</template>
+
+<script setup>
+import { ref, computed } from 'vue'
+import { ElMessage } from 'element-plus'
+import {
+  MagicStick, UploadFilled, Download, Delete,
+  Plus, Close, Loading, Picture, ZoomIn
+} from '@element-plus/icons-vue'
+import {
+  generateMultiple, downloadImage,
+  MAX_REFERENCE_IMAGES, RESOLUTIONS, ASPECT_RATIOS
+} from '@/api/imageStudio'
+
+// ── 状态 ──────────────────────────────────────────────────────────────────────
+const uploadedFiles  = ref([])
+const results        = ref([])          // 已完成的图片
+const isProcessing   = ref(false)
+const doneCount      = ref(0)           // 已完成数量
+const lastDescription = ref('')
+const prompt         = ref('')
+const aspectRatio    = ref('1:1')
+const resolution     = ref('1K')
+const generateCount  = ref(4)
+const previewVisible = ref(false)
+const previewIndex   = ref(0)
+
+const promptTags = [
+  '办公室合影', '赛博朋克', '水彩插画', '油画质感',
+  '极简主义', '日系动漫', '写实摄影', '黑白胶片', '梦幻星空'
+]
+
+// ── 计算属性 ─────────────────────────────────────────────────────────────────
+const pendingCount   = computed(() =>
+  isProcessing.value ? generateCount.value - doneCount.value : 0
+)
+const previewUrlList = computed(() => results.value.map(img => img.url))
+
+// ── 文件处理 ─────────────────────────────────────────────────────────────────
+const handleFileChange = (file) => {
+  if (uploadedFiles.value.length >= MAX_REFERENCE_IMAGES) {
+    ElMessage.warning(`最多上传 ${MAX_REFERENCE_IMAGES} 张参考图`)
+    return
+  }
+  uploadedFiles.value.push({
+    uid:     file.uid,
+    name:    file.name,
+    raw:     file.raw,
+    preview: URL.createObjectURL(file.raw),
+  })
+}
+
+const removeFile = (idx) => {
+  URL.revokeObjectURL(uploadedFiles.value[idx].preview)
+  uploadedFiles.value.splice(idx, 1)
+}
+
+const appendTag = (tag) => {
+  prompt.value = prompt.value ? `${prompt.value}，${tag}` : tag
+}
+
+// ── 生成 ─────────────────────────────────────────────────────────────────────
+const handleGenerate = async () => {
+  if (!uploadedFiles.value.length) return
+
+  isProcessing.value = true
+  doneCount.value    = 0
+  lastDescription.value = ''
+
+  try {
+    const settled = await generateMultiple({
+      files:       uploadedFiles.value.map(f => f.raw),
+      prompt:      prompt.value,
+      aspectRatio: aspectRatio.value,
+      resolution:  resolution.value,
+      count:       generateCount.value,
+      onOneFinished: ({ images, description }, idx) => {
+        doneCount.value++
+        const variantIndex = idx + 1
+        const tagged = images.map(img => ({ ...img, description, variantIndex }))
+        results.value.push(...tagged)
+        if (description && !lastDescription.value) {
+          lastDescription.value = description
+        }
+      },
+    })
+
+    const failCount = settled.filter(r => r.status === 'rejected').length
+    const okCount   = settled.filter(r => r.status === 'fulfilled').length
+
+    if (okCount > 0) {
+      ElMessage.success(`生成完成！共 ${results.value.length} 张`)
+    }
+    if (failCount > 0) {
+      ElMessage.warning(`${failCount} 次生成失败，请检查 API 配置或稍后重试`)
+      settled
+        .filter(r => r.status === 'rejected')
+        .forEach(r => console.error('[Gemini]', r.reason))
+    }
+  } catch (err) {
+    ElMessage.error(err.message || '生成失败，请检查 API Key 配置')
+  } finally {
+    isProcessing.value = false
+  }
+}
+
+// ── 结果操作 ─────────────────────────────────────────────────────────────────
+const openPreview = (img) => {
+  previewIndex.value   = results.value.findIndex(r => r.id === img.id)
+  previewVisible.value = true
+}
+
+const downloadOne  = (img) => downloadImage(img)
+
+const downloadAll  = () => results.value.forEach(img => downloadImage(img))
+
+const removeResult = (id) => {
+  const idx = results.value.findIndex(r => r.id === id)
+  if (idx !== -1) {
+    URL.revokeObjectURL(results.value[idx].url)
+    results.value.splice(idx, 1)
+  }
+}
+
+const clearResults = () => {
+  results.value.forEach(img => URL.revokeObjectURL(img.url))
+  results.value = []
+  lastDescription.value = ''
+}
+</script>
+
+<style scoped>
+/* ── 整体布局 ──────────────────────────────────────────────────────────────── */
+.studio-page { padding: 24px; height: 100%; display: flex; flex-direction: column; gap: 20px; }
+
+.studio-header {
+  display: flex; align-items: center; justify-content: space-between;
+  background: linear-gradient(135deg, #0ea5e9 0%, #6366f1 100%);
+  border-radius: 16px; padding: 20px 28px; color: #fff;
+}
+.header-title { display: flex; align-items: center; gap: 16px; }
+.title-icon {
+  width: 48px; height: 48px; border-radius: 12px;
+  background: rgba(255,255,255,.2); display: flex; align-items: center;
+  justify-content: center; font-size: 24px;
+}
+.studio-header h2 { margin: 0; font-size: 20px; font-weight: 700; }
+.studio-header p  { margin: 4px 0 0; font-size: 13px; opacity: .85; }
+.header-actions   { display: flex; gap: 10px; }
+
+.studio-body {
+  flex: 1; display: grid;
+  grid-template-columns: 340px 1fr;
+  gap: 20px; min-height: 0;
+}
+
+/* ── 左侧面板 ─────────────────────────────────────────────────────────────── */
+.upload-panel {
+  background: #fff; border-radius: 16px;
+  padding: 20px; display: flex; flex-direction: column; gap: 16px;
+  box-shadow: 0 2px 12px rgba(0,0,0,.06); overflow-y: auto;
+}
+
+.panel-head {
+  display: flex; align-items: center; justify-content: space-between;
+}
+.panel-title { font-size: 14px; font-weight: 600; color: #1e293b; }
+
+/* 拖拽上传 */
+.upload-dragger { width: 100%; }
+:deep(.el-upload-dragger) {
+  border: 2px dashed #cbd5e1; border-radius: 12px;
+  background: #f8fafc; transition: all .2s;
+}
+:deep(.el-upload-dragger:hover) { border-color: #0ea5e9; background: #f0f9ff; }
+.upload-placeholder { padding: 24px 16px; text-align: center; }
+.upload-icon-wrap {
+  width: 56px; height: 56px; border-radius: 14px;
+  background: linear-gradient(135deg, #e0f2fe, #ddd6fe);
+  display: flex; align-items: center; justify-content: center; margin: 0 auto 12px;
+}
+.upload-icon { font-size: 28px; color: #0ea5e9; }
+.upload-text { font-size: 14px; color: #475569; margin: 0 0 4px; }
+.upload-text em { color: #0ea5e9; font-style: normal; }
+.upload-hint { font-size: 12px; color: #94a3b8; margin: 0; }
+
+/* 缩略图网格 */
+.uploaded-grid {
+  display: grid; grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+.upload-thumb {
+  position: relative; aspect-ratio: 1; border-radius: 8px;
+  overflow: hidden; background: #f1f5f9;
+}
+.upload-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.thumb-index {
+  position: absolute; top: 4px; left: 4px;
+  background: rgba(0,0,0,.55); color: #fff;
+  font-size: 10px; font-weight: 700;
+  padding: 1px 5px; border-radius: 4px;
+}
+.thumb-remove {
+  position: absolute; top: 4px; right: 4px;
+  background: rgba(0,0,0,.5); color: #fff;
+  border-radius: 50%; padding: 3px; cursor: pointer;
+  font-size: 10px; transition: background .2s;
+}
+.thumb-remove:hover { background: #ef4444; }
+
+.upload-add-btn { aspect-ratio: 1; }
+:deep(.upload-add-btn .el-upload) { width: 100%; height: 100%; }
+.add-btn-inner {
+  width: 100%; height: 100%; border: 2px dashed #cbd5e1;
+  border-radius: 8px; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 4px;
+  color: #94a3b8; cursor: pointer; font-size: 11px; transition: all .2s;
+}
+.add-btn-inner:hover { border-color: #0ea5e9; color: #0ea5e9; }
+.add-btn-inner .el-icon { font-size: 18px; }
+
+/* 提示词 */
+.prompt-area { display: flex; flex-direction: column; gap: 8px; }
+.prompt-label { font-size: 13px; font-weight: 500; color: #374151; }
+.optional { font-size: 11px; color: #94a3b8; font-weight: 400; }
+.prompt-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.prompt-tag { cursor: pointer; transition: all .2s; }
+.prompt-tag:hover { background: #0ea5e9; color: #fff; border-color: #0ea5e9; }
+
+/* 参数配置 */
+.config-row { display: flex; gap: 8px; }
+.config-item { flex: 1; display: flex; flex-direction: column; gap: 4px; }
+.config-item label { font-size: 11px; color: #64748b; }
+.config-item .el-select { width: 100%; }
+
+/* 生成按钮 */
+.generate-btn {
+  width: 100%; height: 44px; font-size: 15px; font-weight: 600;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #0ea5e9, #6366f1);
+  border: none; letter-spacing: .3px;
+}
+.generate-btn:hover { opacity: .9; }
+
+/* API说明 */
+.api-note {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 11px; color: #94a3b8; background: #f8fafc;
+  border-radius: 8px; padding: 8px 12px;
+}
+.api-note .el-icon { color: #0ea5e9; flex-shrink: 0; }
+.api-note strong { color: #475569; }
+
+/* ── 右侧结果面板 ─────────────────────────────────────────────────────────── */
+.result-panel {
+  background: #fff; border-radius: 16px;
+  padding: 20px; display: flex; flex-direction: column; gap: 16px;
+  box-shadow: 0 2px 12px rgba(0,0,0,.06); overflow-y: auto;
+}
+
+.panel-head-right { display: flex; align-items: center; gap: 8px; }
+.generating-tag { display: flex; align-items: center; gap: 4px; }
+
+/* 空状态 */
+.result-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 60px 0; }
+.empty-illustration { position: relative; width: 80px; height: 80px; margin-bottom: 8px; }
+.empty-circle {
+  position: absolute; border-radius: 50%; opacity: .15;
+}
+.c1 { width: 80px; height: 80px; background: #0ea5e9; top: 0; left: 0; }
+.c2 { width: 56px; height: 56px; background: #6366f1; top: 12px; left: 12px; }
+.c3 { width: 32px; height: 32px; background: #ec4899; top: 24px; left: 24px; }
+.empty-icon { font-size: 32px; color: #94a3b8; position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); z-index: 1; }
+.result-empty p { margin: 0; color: #64748b; font-size: 14px; }
+.empty-sub { font-size: 12px; color: #94a3b8 !important; }
+
+/* 结果网格 */
+.result-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 16px;
+}
+
+/* 结果卡 */
+.result-card {
+  border-radius: 12px; overflow: hidden;
+  background: #f8fafc; border: 1px solid #e2e8f0;
+  transition: transform .2s, box-shadow .2s;
+}
+.result-card:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(0,0,0,.1); }
+
+.result-card--done .result-img-wrap {
+  position: relative; aspect-ratio: 1; overflow: hidden; cursor: pointer;
+}
+.result-card--done .result-img-wrap img {
+  width: 100%; height: 100%; object-fit: cover; transition: transform .3s;
+}
+.result-card--done .result-img-wrap:hover img { transform: scale(1.05); }
+.result-mask {
+  position: absolute; inset: 0; background: rgba(0,0,0,.4);
+  display: flex; align-items: center; justify-content: center;
+  opacity: 0; transition: opacity .2s;
+}
+.result-img-wrap:hover .result-mask { opacity: 1; }
+.mask-zoom { font-size: 28px; color: #fff; }
+
+.result-badge {
+  position: absolute; bottom: 6px; left: 6px;
+  background: rgba(0,0,0,.55); color: #fff;
+  font-size: 10px; font-weight: 700;
+  padding: 2px 7px; border-radius: 5px; letter-spacing: .3px;
+}
+
+.result-meta { padding: 8px 12px 0; }
+.result-desc { font-size: 11px; color: #64748b; margin: 0; line-height: 1.5; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+
+.result-actions {
+  display: flex; justify-content: center; gap: 8px;
+  padding: 10px 12px 12px;
+}
+
+/* 骨架屏 */
+.result-card--loading {
+  display: flex; align-items: center; justify-content: center;
+  min-height: 200px;
+  background: linear-gradient(135deg, #f0f9ff 0%, #f5f3ff 100%);
+}
+.skeleton-img { text-align: center; }
+.skeleton-spinner {
+  position: relative; width: 56px; height: 56px; margin: 0 auto 12px;
+}
+.spinner-ring {
+  width: 56px; height: 56px; border-radius: 50%;
+  border: 3px solid #e0f2fe;
+  border-top-color: #0ea5e9;
+  animation: spin 1s linear infinite;
+  position: absolute; top: 0; left: 0;
+}
+.spinner-icon { font-size: 24px; color: #0ea5e9; position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); }
+.skeleton-text { font-size: 12px; color: #94a3b8; margin: 0; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* 生成描述 */
+.generation-desc {
+  display: flex; align-items: flex-start; gap: 8px;
+  padding: 12px 16px; background: #f0f9ff;
+  border-radius: 10px; border-left: 3px solid #0ea5e9;
+  font-size: 12px; color: #475569; line-height: 1.6;
+}
+.generation-desc .el-icon { color: #0ea5e9; flex-shrink: 0; margin-top: 2px; }
+
+/* 过渡动画 */
+.result-fade-enter-active { animation: fadeInUp .4s ease; }
+@keyframes fadeInUp {
+  from { opacity: 0; transform: translateY(16px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+.spin { animation: spin 1s linear infinite; }
+</style>
