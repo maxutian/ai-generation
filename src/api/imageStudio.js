@@ -45,26 +45,30 @@ function base64ToObjectUrl(base64, mimeType) {
  */
 export async function generateWithReferenceImages({ files, prompt, aspectRatio = '1:1', resolution = '1K' }) {
   if (!API_KEY) throw new Error('请在 .env 中配置 VITE_GEMINI_API_KEY')
-  if (!files?.length) throw new Error('请至少上传一张参考图')
-  if (files.length > MAX_REFERENCE_IMAGES) throw new Error(`最多支持 ${MAX_REFERENCE_IMAGES} 张参考图`)
+  if (!prompt?.trim() && !files?.length) throw new Error('请输入提示词或上传参考图')
+  if (files?.length > MAX_REFERENCE_IMAGES) throw new Error(`最多支持 ${MAX_REFERENCE_IMAGES} 张参考图`)
 
   const ai = new GoogleGenAI({ apiKey: API_KEY })
 
-  // 所有图片并行转 base64
-  const imageDataList = await Promise.all(files.map(f => fileToBase64(f)))
+  // 有图：转 base64；无图：空数组
+  const imageDataList = files?.length
+    ? await Promise.all(files.map(f => fileToBase64(f)))
+    : []
 
-  // contents：先文字提示，再所有参考图（官方示例写法）
+  // 构建 parts：文字在前，图片在后（有图时才加）
+  const textContent = prompt?.trim() || (
+    imageDataList.length > 1
+      ? `请基于这 ${imageDataList.length} 张参考图，生成一张风格统一的全新变体图片`
+      : '请基于这张参考图，生成一张全新的风格变体'
+  )
+
   const parts = [
-    {
-      text: prompt || `请基于这 ${files.length} 张参考图，生成一张风格统一的全新合成图片`
-    },
+    { text: textContent },
     ...imageDataList.map(({ base64, mimeType }) => ({
       inlineData: { mimeType, data: base64 }
     }))
   ]
 
-
-  
   const response = await ai.models.generateContent({
     model: MODEL,
     contents: [{ role: 'user', parts }],

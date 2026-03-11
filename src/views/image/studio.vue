@@ -7,7 +7,7 @@
         <div class="title-icon"><el-icon><MagicStick /></el-icon></div>
         <div>
           <h2>AI 图片工作台</h2>
-          <p>上传最多 14 张参考图，Gemini 3 Pro 实时生成结果</p>
+          <p>纯文字生图 · 或上传最多 14 张参考图生成变体，完成一张立即展示</p>
         </div>
       </div>
       <div class="header-actions" v-if="results.length">
@@ -26,7 +26,7 @@
 
         <!-- 上传区 -->
         <div class="panel-head">
-          <span class="panel-title">参考图片</span>
+          <span class="panel-title">参考图片 <span class="optional-badge">选填</span></span>
           <el-tag size="small" :type="uploadedFiles.length >= MAX_REFERENCE_IMAGES ? 'danger' : 'info'">
             {{ uploadedFiles.length }} / {{ MAX_REFERENCE_IMAGES }} 张
           </el-tag>
@@ -43,7 +43,7 @@
               <el-icon class="upload-icon"><UploadFilled /></el-icon>
             </div>
             <p class="upload-text">拖拽图片到此处，或 <em>点击上传</em></p>
-            <p class="upload-hint">支持 JPG、PNG、WEBP，最多 {{ MAX_REFERENCE_IMAGES }} 张参考图</p>
+            <p class="upload-hint">可选 · 支持 JPG、PNG、WEBP，最多 {{ MAX_REFERENCE_IMAGES }} 张<br>不上传则纯文字生图</p>
           </div>
         </el-upload>
 
@@ -72,10 +72,10 @@
 
         <!-- 提示词 -->
         <div class="prompt-area">
-          <div class="prompt-label">生成提示词 <span class="optional">（选填）</span></div>
+          <div class="prompt-label">提示词 <span class="optional">（无参考图时必填）</span></div>
           <el-input
             v-model="prompt" type="textarea" :rows="3" resize="none"
-            placeholder="例如：把这些人物放在赛博朋克城市背景中，霓虹灯光效果..."
+            placeholder="描述你想生成的图片，例如：一只赛博朋克风格的猫坐在霓虹灯下..."
           />
           <div class="prompt-tags">
             <el-tag
@@ -112,17 +112,17 @@
         <!-- 生成按钮 -->
         <el-button
           type="primary" class="generate-btn"
-          :loading="isProcessing" :disabled="!uploadedFiles.length || isProcessing"
+          :loading="isProcessing" :disabled="(!uploadedFiles.length && !prompt.trim()) || isProcessing"
           @click="handleGenerate"
         >
           <el-icon v-if="!isProcessing"><MagicStick /></el-icon>
-          {{ isProcessing ? `生成中... (${doneCount}/${generateCount})` : `开始生成 ${generateCount} 张` }}
+          {{ isProcessing ? `生成中... (${doneCount}/${generateCount})` : `生成 ${generateCount} 张变体` }}
         </el-button>
 
         <!-- 提示说明 -->
         <div class="api-note">
           <el-icon><Picture /></el-icon>
-          <span>每次调用传入全部参考图，并发生成 <strong>{{ generateCount }} 张</strong>变体，完成一张立即展示</span>
+          <span>并发 <strong>{{ generateCount }}</strong> 次调用 · 完成一张立即展示 · 支持纯文字或图文混合</span>
         </div>
       </div>
 
@@ -147,8 +147,8 @@
             <div class="empty-circle c3"></div>
             <el-icon class="empty-icon"><Picture /></el-icon>
           </div>
-          <p>上传参考图并点击「开始生成」</p>
-          <p class="empty-sub">每次调用生成 1 张变体，并发 N 次 · 完成一张立即展示一张</p>
+          <p>输入提示词，或上传参考图后点击「生成」</p>
+          <p class="empty-sub">纯文字生图 · 参考图生变体 · 两者混用皆可</p>
         </div>
 
         <!-- 生成中骨架屏（未完成的槽位） -->
@@ -272,7 +272,7 @@ const appendTag = (tag) => {
 
 // ── 生成 ─────────────────────────────────────────────────────────────────────
 const handleGenerate = async () => {
-  if (!uploadedFiles.value.length) return
+  if (!uploadedFiles.value.length && !prompt.value.trim()) return
 
   isProcessing.value = true
   doneCount.value    = 0
@@ -280,7 +280,7 @@ const handleGenerate = async () => {
 
   try {
     const settled = await generateMultiple({
-      files:       uploadedFiles.value.map(f => f.raw),
+      files:       uploadedFiles.value.map(f => f.raw),  // 空数组时 API 走纯文字生图
       prompt:      prompt.value,
       aspectRatio: aspectRatio.value,
       resolution:  resolution.value,
@@ -376,6 +376,11 @@ const clearResults = () => {
   display: flex; align-items: center; justify-content: space-between;
 }
 .panel-title { font-size: 14px; font-weight: 600; color: #1e293b; }
+.optional-badge {
+  font-size: 10px; font-weight: 500; color: #94a3b8;
+  background: #f1f5f9; border-radius: 4px;
+  padding: 1px 5px; margin-left: 4px; vertical-align: middle;
+}
 
 /* 拖拽上传 */
 .upload-dragger { width: 100%; }
