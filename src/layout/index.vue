@@ -289,7 +289,8 @@ const handleCommand = async (cmd) => {
 
 .main-content {
   background: #f8fafc;
-  overflow-y: auto;
-  padding: 20px;
+  overflow: hidden;
+  padding: 0;
+  height: 100%;
 }
 </style>

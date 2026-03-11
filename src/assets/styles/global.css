@@ -22,7 +22,13 @@ html, body, #app {
   background: #f1f1f1;
 }
 
-/* NProgress 进度条颜色 */
+/* 通用页面容器 padding（layout 移除了 el-main 的 padding） */
+.page-container,
+.profile-page,
+.error-page {
+  padding: 20px;
+}
+
 #nprogress .bar {
   background: #409eff !important;
 }

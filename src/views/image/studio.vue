@@ -53,9 +53,16 @@
               v-for="(file, idx) in uploadedFiles" :key="file.uid"
               class="upload-thumb"
             >
-              <img :src="file.preview" :alt="file.name" />
+              <el-image
+                :src="file.preview"
+                :preview-src-list="uploadedFiles.map(f => f.preview)"
+                :initial-index="idx"
+                fit="cover"
+                preview-teleported
+                style="width:100%;height:100%;display:block"
+              />
               <div class="thumb-index">{{ idx + 1 }}</div>
-              <el-icon class="thumb-remove" @click="removeFile(idx)"><Close /></el-icon>
+              <el-icon class="thumb-remove" @click.stop="removeFile(idx)"><Close /></el-icon>
             </div>
             <el-upload
               v-if="uploadedFiles.length < MAX_REFERENCE_IMAGES"
@@ -370,12 +377,21 @@ const clearResults = () => {
 
 <style scoped>
 /* ── 整体布局 ──────────────────────────────────────────────────────────────── */
-.studio-page { padding: 24px; display: flex; flex-direction: column; gap: 20px; }
+.studio-page {
+  padding: 24px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  box-sizing: border-box;
+  overflow: hidden;
+}
 
 .studio-header {
   display: flex; align-items: center; justify-content: space-between;
   background: linear-gradient(135deg, #0ea5e9 0%, #6366f1 100%);
   border-radius: 16px; padding: 20px 28px; color: #fff;
+  flex-shrink: 0;
 }
 .header-title { display: flex; align-items: center; gap: 16px; }
 .title-icon {
@@ -388,10 +404,11 @@ const clearResults = () => {
 .header-actions   { display: flex; gap: 10px; }
 
 .studio-body {
+  flex: 1;
   display: grid;
   grid-template-columns: 360px 1fr;
   gap: 20px;
-  align-items: start;
+  min-height: 0;
 }
 
 /* ── 左侧面板 ─────────────────────────────────────────────────────────────── */
@@ -399,7 +416,7 @@ const clearResults = () => {
   background: #fff; border-radius: 16px;
   padding: 20px; display: flex; flex-direction: column; gap: 16px;
   box-shadow: 0 2px 12px rgba(0,0,0,.06);
-  position: sticky; top: 16px;
+  overflow-y: auto;
 }
 
 .panel-head {
@@ -528,6 +545,7 @@ const clearResults = () => {
   background: #fff; border-radius: 16px;
   padding: 20px; display: flex; flex-direction: column; gap: 16px;
   box-shadow: 0 2px 12px rgba(0,0,0,.06);
+  overflow-y: auto;
 }
 
 .panel-head-right { display: flex; align-items: center; gap: 8px; }
