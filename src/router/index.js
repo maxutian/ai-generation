@@ -103,6 +103,18 @@ export const asyncRoutes = [
       },
     ],
   },
+  {
+    path: '/prompt',
+    component: () => import('@/layout/index.vue'),
+    children: [
+      {
+        path: 'promptGen',
+        name: 'PromptGen',
+        component: () => import('@/views/image/promptGen.vue'),
+        meta: { title: '提示词生成', icon: 'MagicStick', roles: ['admin', 'editor'] },
+      },
+    ],
+  },
   // 通配符 - 必须放在最后
   {
     path: '/:pathMatch(.*)*',

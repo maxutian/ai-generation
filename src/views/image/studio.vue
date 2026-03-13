@@ -254,6 +254,8 @@ import {
   generateMultiple, downloadImage,
   MAX_REFERENCE_IMAGES, RESOLUTIONS, ASPECT_RATIOS, IMAGE_MODELS
 } from '@/api/imageStudio'
+import { onMounted } from 'vue'
+import { useRoute } from 'vue-router'
 
 // ── 状态 ──────────────────────────────────────────────────────────────────────
 const selectedModel  = ref('gemini-3.1-flash-image-preview')
@@ -274,6 +276,12 @@ const promptTags = [
   '办公室合影', '赛博朋克', '水彩插画', '油画质感',
   '极简主义', '日系动漫', '写实摄影', '黑白胶片', '梦幻星空'
 ]
+const route = useRoute()
+onMounted(() => {
+  if (route.query.prompt) {
+    prompt.value = route.query.prompt
+  }
+})
 
 // ── 计算属性 ─────────────────────────────────────────────────────────────────
 const pendingCount   = computed(() =>
