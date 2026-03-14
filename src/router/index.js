@@ -122,6 +122,12 @@ export const asyncRoutes = [
         meta: { title: '提示词生成', icon: 'Opportunity', roles: ['admin', 'editor'] },
       },
       {
+        path: 'history',
+        name: 'PromptHistory',
+        component: () => import('@/views/prompt/history.vue'),
+        meta: { title: '提示词历史', icon: 'Clock', roles: ['admin', 'editor'] },
+      },
+      {
         path: 'preset',
         name: 'PromptPreset',
         component: () => import('@/views/prompt/preset.vue'),
