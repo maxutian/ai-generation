@@ -45,6 +45,9 @@
 
       <!-- 重置 -->
       <el-button size="small" plain @click="handleReset">重置</el-button>
+
+      <!-- 刷新 -->
+      <el-button size="small" plain :icon="Refresh" :loading="loading" @click="fetchList">刷新</el-button>
     </div>
 
     <!-- 内容区 -->
@@ -153,7 +156,7 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
-import { Clock, ArrowRight, ZoomIn, ChatLineRound } from '@element-plus/icons-vue'
+import { Clock, ArrowRight, ZoomIn, ChatLineRound, Refresh } from '@element-plus/icons-vue'
 import { getImageHistory } from '@/api/imageHistory'
 import { IMAGE_MODELS } from '@/api/imageStudio'
 
