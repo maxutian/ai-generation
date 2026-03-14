@@ -154,6 +154,7 @@
 </template>
 
 <script setup>
+defineOptions({ name: 'ImageHistory' })
 import { ref, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Clock, ArrowRight, ZoomIn, ChatLineRound, Refresh } from '@element-plus/icons-vue'

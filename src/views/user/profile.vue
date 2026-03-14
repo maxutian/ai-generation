@@ -66,6 +66,7 @@
 </template>
 
 <script setup>
+defineOptions({ name: 'UserProfile' })
 import { reactive } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useAuthStore } from '@/store/auth'

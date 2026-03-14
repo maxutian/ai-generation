@@ -45,6 +45,7 @@
 </template>
 
 <script setup>
+defineOptions({ name: 'Permission' })
 import { ref, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { getRoleList, updateRole, allPermissions } from '@/api/role'

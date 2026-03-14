@@ -1,6 +1,7 @@
 import router from './router'
 import NProgress from 'nprogress'
 import { useAuthStore } from '@/store/auth'
+import { useTabsStore } from '@/store/tabs'
 import { ElMessage } from 'element-plus'
 
 const whiteList = ['/login', '/404']
@@ -43,6 +44,11 @@ router.beforeEach(async (to, from, next) => {
   }
 })
 
-router.afterEach(() => {
+router.afterEach((to) => {
   NProgress.done()
+  // 不在白名单的页面才加标签
+  if (!whiteList.includes(to.path) && to.meta?.title) {
+    const tabsStore = useTabsStore()
+    tabsStore.addTab(to)
+  }
 })

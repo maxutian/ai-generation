@@ -78,6 +78,7 @@
 </template>
 
 <script setup>
+defineOptions({ name: 'Dashboard' })
 import { ref, onMounted, watch, nextTick } from 'vue'
 import * as echarts from 'echarts'
 

@@ -100,6 +100,7 @@
 </template>
 
 <script setup>
+defineOptions({ name: 'ProductList' })
 import { ref, reactive, onMounted } from 'vue'
 import { Plus } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'

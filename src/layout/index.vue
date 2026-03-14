@@ -104,12 +104,15 @@
         </div>
       </el-header>
 
+      <!-- 标签栏 -->
+      <TabsBar />
+
       <!-- 主内容区 -->
       <el-main class="main-content">
-        <router-view v-slot="{ Component }">
-          <transition name="fade" mode="out-in">
-            <component :is="Component" />
-          </transition>
+        <router-view v-slot="{ Component, route }">
+          <keep-alive :include="tabsStore.cachedViews">
+            <component :is="Component" :key="route.path" />
+          </keep-alive>
         </router-view>
       </el-main>
     </el-container>
@@ -120,11 +123,14 @@
 import { ref, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/store/auth'
+import { useTabsStore } from '@/store/tabs'
 import { ElMessageBox } from 'element-plus'
+import TabsBar from '@/components/TabsBar.vue'
 
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
+const tabsStore = useTabsStore()
 
 const isCollapse = ref(false)
 

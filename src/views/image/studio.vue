@@ -244,6 +244,7 @@
 </template>
 
 <script setup>
+defineOptions({ name: 'ImageStudio' })
 import { ref, computed } from 'vue'
 import { ElMessage } from 'element-plus'
 import {

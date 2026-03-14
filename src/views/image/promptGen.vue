@@ -159,6 +159,7 @@
 </template>
 
 <script setup>
+defineOptions({ name: 'PromptGen' })
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'

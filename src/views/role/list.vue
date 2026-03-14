@@ -78,6 +78,7 @@
 </template>
 
 <script setup>
+defineOptions({ name: 'RoleList' })
 import { ref, reactive, computed, onMounted } from 'vue'
 import { Plus } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'

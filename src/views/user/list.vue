@@ -110,6 +110,7 @@
 </template>
 
 <script setup>
+defineOptions({ name: 'UserList' })
 import { ref, reactive, onMounted } from 'vue'
 import { Search, Plus } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
