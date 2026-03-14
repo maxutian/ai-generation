@@ -94,12 +94,19 @@ export const asyncRoutes = [
   {
     path: '/image',
     component: () => import('@/layout/index.vue'),
+    meta: { title: 'AI 图片', icon: 'Picture', roles: ['admin', 'editor'] },
     children: [
       {
         path: 'studio',
         name: 'ImageStudio',
         component: () => import('@/views/image/studio.vue'),
         meta: { title: 'AI 图片工作台', icon: 'MagicStick', roles: ['admin', 'editor'] },
+      },
+      {
+        path: 'history',
+        name: 'ImageHistory',
+        component: () => import('@/views/image/history.vue'),
+        meta: { title: '生成历史', icon: 'Clock', roles: ['admin', 'editor'] },
       },
     ],
   },

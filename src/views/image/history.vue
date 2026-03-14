@@ -1,0 +1,303 @@
+<template>
+  <div class="history-page">
+
+    <!-- 顶部标题栏 -->
+    <div class="studio-header">
+      <div class="header-title">
+        <div class="title-icon"><el-icon><Clock /></el-icon></div>
+        <div>
+          <h2>生成历史</h2>
+          <p>查看所有 AI 图片生成记录，共 {{ total }} 条</p>
+        </div>
+      </div>
+      <!-- 日期筛选 -->
+      <div class="header-filter">
+        <el-date-picker
+          v-model="filterDate"
+          type="date" placeholder="按日期筛选"
+          format="YYYY-MM-DD" value-format="YYYY-MM-DD"
+          clearable size="small"
+          @change="handleDateChange"
+        />
+      </div>
+    </div>
+
+    <!-- 内容区 -->
+    <div class="history-body" v-loading="loading">
+
+      <!-- 空状态 -->
+      <div v-if="!loading && !list.length" class="result-empty">
+        <div class="empty-illustration">
+          <div class="empty-circle c1"></div>
+          <div class="empty-circle c2"></div>
+          <div class="empty-circle c3"></div>
+          <el-icon class="empty-icon"><Clock /></el-icon>
+        </div>
+        <p>{{ filterDate ? '该日期暂无生成记录' : '暂无生成历史' }}</p>
+        <p class="empty-sub">去 AI 图片工作台生成图片后，记录会自动保存在这里</p>
+        <el-button type="primary" plain size="small" @click="$router.push('/image/studio')">
+          去生图
+        </el-button>
+      </div>
+
+      <!-- 记录列表 -->
+      <div v-else class="record-list">
+        <div
+          v-for="record in list" :key="record.id"
+          class="record-card"
+        >
+          <!-- 卡片头部：时间 + 模型 + prompt -->
+          <div class="record-header">
+            <div class="record-meta">
+              <span class="record-time">{{ formatTime(record.createdAt) }}</span>
+              <el-tag size="small" type="info" class="record-model">{{ record.model }}</el-tag>
+              <el-tag size="small" type="success" v-if="record.aspectRatio">{{ record.aspectRatio }}</el-tag>
+              <el-tag size="small" type="warning" v-if="record.resolution">{{ record.resolution }}</el-tag>
+            </div>
+          </div>
+
+          <!-- 提示词 -->
+          <div class="record-prompt" v-if="record.prompt">
+            <el-icon><ChatLineRound /></el-icon>
+            <span>{{ record.prompt }}</span>
+          </div>
+
+          <!-- 图片区：参考图 + 箭头 + 生成图 -->
+          <div class="record-images">
+
+            <!-- 参考图 -->
+            <div v-if="record.refImages?.length" class="image-group">
+              <div class="image-group-label">参考图 ({{ record.refImages.length }})</div>
+              <div class="image-row">
+                <div
+                  v-for="(url, i) in record.refThumbnails" :key="i"
+                  class="image-thumb ref-thumb"
+                  @click="openPreview(record.refImages, i)"
+                >
+                  <img :src="url" loading="lazy" />
+                </div>
+              </div>
+            </div>
+
+            <!-- 箭头 -->
+            <div v-if="record.refImages?.length" class="arrow-wrap">
+              <el-icon><ArrowRight /></el-icon>
+            </div>
+
+            <!-- 生成图 -->
+            <div class="image-group flex-1">
+              <div class="image-group-label">生成结果 ({{ record.genImages?.length || 0 }})</div>
+              <div class="image-row">
+                <div
+                  v-for="(url, i) in record.genThumbnails" :key="i"
+                  class="image-thumb gen-thumb"
+                  @click="openPreview(record.genImages, i)"
+                >
+                  <img :src="url" loading="lazy" />
+                  <div class="thumb-mask">
+                    <el-icon><ZoomIn /></el-icon>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 分页 -->
+      <div class="pagination-wrap" v-if="total > pageSize">
+        <el-pagination
+          v-model:current-page="page"
+          :page-size="pageSize"
+          :total="total"
+          layout="prev, pager, next, total"
+          background
+          @current-change="fetchList"
+        />
+      </div>
+    </div>
+
+    <!-- 大图预览 -->
+    <el-image-viewer
+      v-if="previewVisible"
+      :url-list="previewUrls"
+      :initial-index="previewIndex"
+      @close="previewVisible = false"
+    />
+  </div>
+</template>
+
+<script setup>
+import { ref, onMounted } from 'vue'
+import { ElMessage } from 'element-plus'
+import { Clock, ArrowRight, ZoomIn, ChatLineRound } from '@element-plus/icons-vue'
+import { getImageHistory } from '@/api/imageHistory'
+
+// ── 状态 ──────────────────────────────────────────────────────────────────────
+const list           = ref([])
+const total          = ref(0)
+const page           = ref(1)
+const pageSize       = ref(10)
+const loading        = ref(false)
+const filterDate     = ref('')
+const previewVisible = ref(false)
+const previewUrls    = ref([])
+const previewIndex   = ref(0)
+
+// ── 加载数据 ─────────────────────────────────────────────────────────────────
+const fetchList = async () => {
+  loading.value = true
+  try {
+    const res = await getImageHistory({
+      page:     page.value,
+      pageSize: pageSize.value,
+      date:     filterDate.value || undefined,
+    })
+    list.value  = res.data.list  || []
+    total.value = res.data.total || 0
+  } catch (err) {
+    ElMessage.error(err.message || '加载历史记录失败')
+  } finally {
+    loading.value = false
+  }
+}
+
+const handleDateChange = () => {
+  page.value = 1
+  fetchList()
+}
+
+// ── 预览 ─────────────────────────────────────────────────────────────────────
+const openPreview = (urls, index) => {
+  previewUrls.value    = urls
+  previewIndex.value   = index
+  previewVisible.value = true
+}
+
+// ── 格式化时间 ────────────────────────────────────────────────────────────────
+const formatTime = (str) => {
+  if (!str) return ''
+  const d = new Date(str)
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`
+}
+
+onMounted(fetchList)
+</script>
+
+<style scoped>
+/* ── 整体布局 ─────────────────────────────────────────────────────────────── */
+.history-page {
+  padding: 24px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.studio-header {
+  display: flex; align-items: center; justify-content: space-between;
+  background: linear-gradient(135deg, #f59e0b 0%, #ef4444 100%);
+  border-radius: 16px; padding: 20px 28px; color: #fff;
+  flex-shrink: 0;
+}
+.header-title { display: flex; align-items: center; gap: 16px; }
+.title-icon {
+  width: 48px; height: 48px; border-radius: 12px;
+  background: rgba(255,255,255,.2); display: flex; align-items: center;
+  justify-content: center; font-size: 24px;
+}
+.studio-header h2 { margin: 0; font-size: 20px; font-weight: 700; }
+.studio-header p  { margin: 4px 0 0; font-size: 13px; opacity: .85; }
+
+/* ── 内容区 ──────────────────────────────────────────────────────────────── */
+.history-body {
+  flex: 1; overflow-y: auto;
+  display: flex; flex-direction: column; gap: 16px;
+  min-height: 0;
+}
+
+/* 空状态 */
+.result-empty {
+  flex: 1; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 12px; padding: 60px 0;
+}
+.empty-illustration { position: relative; width: 80px; height: 80px; margin-bottom: 8px; }
+.empty-circle { position: absolute; border-radius: 50%; opacity: .15; }
+.c1 { width: 80px; height: 80px; background: #f59e0b; top: 0; left: 0; }
+.c2 { width: 56px; height: 56px; background: #ef4444; top: 12px; left: 12px; }
+.c3 { width: 32px; height: 32px; background: #8b5cf6; top: 24px; left: 24px; }
+.empty-icon {
+  font-size: 32px; color: #94a3b8;
+  position: absolute; top: 50%; left: 50%;
+  transform: translate(-50%,-50%); z-index: 1;
+}
+.result-empty p { margin: 0; color: #64748b; font-size: 14px; }
+.empty-sub { font-size: 12px; color: #94a3b8 !important; }
+
+/* ── 记录卡片 ─────────────────────────────────────────────────────────────── */
+.record-list { display: flex; flex-direction: column; gap: 16px; }
+
+.record-card {
+  background: #fff; border-radius: 16px;
+  padding: 20px; box-shadow: 0 2px 12px rgba(0,0,0,.06);
+  display: flex; flex-direction: column; gap: 14px;
+}
+
+/* 卡片头部 */
+.record-header { display: flex; align-items: center; justify-content: space-between; }
+.record-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.record-time { font-size: 13px; color: #64748b; font-weight: 500; }
+.record-model { font-family: monospace; }
+
+/* 提示词 */
+.record-prompt {
+  display: flex; align-items: flex-start; gap: 8px;
+  background: #f8fafc; border-radius: 10px; padding: 10px 14px;
+  font-size: 13px; color: #475569; line-height: 1.6;
+  border-left: 3px solid #f59e0b;
+}
+.record-prompt .el-icon { color: #f59e0b; flex-shrink: 0; margin-top: 2px; }
+
+/* 图片区 */
+.record-images {
+  display: flex; align-items: flex-start; gap: 16px;
+}
+
+.image-group { display: flex; flex-direction: column; gap: 8px; }
+.flex-1 { flex: 1; }
+.image-group-label { font-size: 11px; color: #94a3b8; font-weight: 500; }
+
+.image-row { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.image-thumb {
+  width: 100px; height: 100px; border-radius: 8px;
+  overflow: hidden; background: #f1f5f9; cursor: pointer;
+  position: relative; flex-shrink: 0;
+  border: 1.5px solid #e2e8f0; transition: border-color .2s;
+}
+.image-thumb:hover { border-color: #0ea5e9; }
+.image-thumb img { width: 100%; height: 100%; object-fit: cover; }
+
+.gen-thumb .thumb-mask {
+  position: absolute; inset: 0;
+  background: rgba(0,0,0,.35);
+  display: flex; align-items: center; justify-content: center;
+  opacity: 0; transition: opacity .2s;
+}
+.gen-thumb:hover .thumb-mask { opacity: 1; }
+.thumb-mask .el-icon { font-size: 22px; color: #fff; }
+
+/* 箭头 */
+.arrow-wrap {
+  display: flex; align-items: center; justify-content: center;
+  padding-top: 28px; color: #94a3b8; font-size: 20px; flex-shrink: 0;
+}
+
+/* 分页 */
+.pagination-wrap {
+  display: flex; justify-content: center;
+  padding: 8px 0 4px; flex-shrink: 0;
+}
+</style>

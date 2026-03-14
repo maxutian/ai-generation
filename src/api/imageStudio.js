@@ -2,7 +2,22 @@
 // 调用自建后端 AI Admin Backend（Spring Boot + Google Gemini API）
 // 后端接口：POST /api/v1/imagen/generate（multipart/form-data，统一入口）
 
-const BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080/api'
+import { useAuthStore } from '@/store/auth'
+
+const BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api'
+
+// 获取通用请求头（token + 用户ID）
+function getAuthHeaders() {
+  const authStore = useAuthStore()
+  const headers = {}
+  if (authStore.token) {
+    headers['Authorization'] = `Bearer ${authStore.token}`
+  }
+  if (authStore.userInfo?.id) {
+    headers['X-User-Id'] = authStore.userInfo.id
+  }
+  return headers
+}
 
 // ── 可用模型（与原版保持一致）────────────────────────────────────────────────
 export const IMAGE_MODELS = [
@@ -91,8 +106,9 @@ export async function generateWithReferenceImages({
   form.append('resolution',  resolution)
 
   const res = await fetch(`${BASE_URL}/v1/imagen/generate`, {
-    method: 'POST',
-    body:   form,
+    method:  'POST',
+    headers: getAuthHeaders(),
+    body:    form,
   })
 
   const data = await handleResponse(res)

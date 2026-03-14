@@ -4,6 +4,7 @@ node_modules/
 dist/
 dist-ssr/
 *.local
+*.zip
 
 # 编辑器与 IDE 配置文件
 .vscode/*

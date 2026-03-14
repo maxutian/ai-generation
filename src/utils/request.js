@@ -7,12 +7,16 @@ const service = axios.create({
   timeout: 10000,
 })
 
-// 请求拦截器 - 自动携带 token
+// 请求拦截器 - 自动携带 token 和用户ID
 service.interceptors.request.use(
   config => {
     const authStore = useAuthStore()
     if (authStore.token) {
       config.headers['Authorization'] = `Bearer ${authStore.token}`
+    }
+    // 携带用户ID，供后端记录归属
+    if (authStore.userInfo?.id) {
+      config.headers['X-User-Id'] = authStore.userInfo.id
     }
     return config
   },
