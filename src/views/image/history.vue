@@ -10,16 +10,41 @@
           <p>查看所有 AI 图片生成记录，共 {{ total }} 条</p>
         </div>
       </div>
-      <!-- 日期筛选 -->
-      <div class="header-filter">
-        <el-date-picker
-          v-model="filterDate"
-          type="date" placeholder="按日期筛选"
-          format="YYYY-MM-DD" value-format="YYYY-MM-DD"
-          clearable size="small"
-          @change="handleDateChange"
+    </div>
+
+    <!-- 筛选栏 -->
+    <div class="filter-bar">
+      <!-- 日期范围 -->
+      <el-date-picker
+        v-model="dateRange"
+        type="daterange"
+        range-separator="至"
+        start-placeholder="开始日期"
+        end-placeholder="结束日期"
+        format="YYYY-MM-DD"
+        value-format="YYYY-MM-DD"
+        clearable
+        size="small"
+        style="width: 260px"
+        @change="handleFilterChange"
+      />
+
+      <!-- 模型筛选 -->
+      <el-select
+        v-model="filterModel"
+        placeholder="全部模型"
+        clearable size="small"
+        style="width: 200px"
+        @change="handleFilterChange"
+      >
+        <el-option
+          v-for="m in IMAGE_MODELS" :key="m.id"
+          :label="m.name" :value="m.id"
         />
-      </div>
+      </el-select>
+
+      <!-- 重置 -->
+      <el-button size="small" plain @click="handleReset">重置</el-button>
     </div>
 
     <!-- 内容区 -->
@@ -33,20 +58,17 @@
           <div class="empty-circle c3"></div>
           <el-icon class="empty-icon"><Clock /></el-icon>
         </div>
-        <p>{{ filterDate ? '该日期暂无生成记录' : '暂无生成历史' }}</p>
+        <p>{{ hasFilter ? '当前筛选条件下暂无记录' : '暂无生成历史' }}</p>
         <p class="empty-sub">去 AI 图片工作台生成图片后，记录会自动保存在这里</p>
-        <el-button type="primary" plain size="small" @click="$router.push('/image/studio')">
-          去生图
-        </el-button>
+        <el-button v-if="!hasFilter" type="primary" plain size="small"
+          @click="$router.push('/image/studio')">去生图</el-button>
       </div>
 
       <!-- 记录列表 -->
       <div v-else class="record-list">
-        <div
-          v-for="record in list" :key="record.id"
-          class="record-card"
-        >
-          <!-- 卡片头部：时间 + 模型 + prompt -->
+        <div v-for="record in list" :key="record.id" class="record-card">
+
+          <!-- 卡片头部 -->
           <div class="record-header">
             <div class="record-meta">
               <span class="record-time">{{ formatTime(record.createdAt) }}</span>
@@ -66,8 +88,8 @@
           <div class="record-images">
 
             <!-- 参考图 -->
-            <div v-if="record.refImages?.length" class="image-group">
-              <div class="image-group-label">参考图 ({{ record.refImages.length }})</div>
+            <div v-if="record.refThumbnails?.length" class="image-group">
+              <div class="image-group-label">参考图 ({{ record.refThumbnails.length }})</div>
               <div class="image-row">
                 <div
                   v-for="(url, i) in record.refThumbnails" :key="i"
@@ -80,13 +102,13 @@
             </div>
 
             <!-- 箭头 -->
-            <div v-if="record.refImages?.length" class="arrow-wrap">
+            <div v-if="record.refThumbnails?.length" class="arrow-wrap">
               <el-icon><ArrowRight /></el-icon>
             </div>
 
             <!-- 生成图 -->
             <div class="image-group flex-1">
-              <div class="image-group-label">生成结果 ({{ record.genImages?.length || 0 }})</div>
+              <div class="image-group-label">生成结果 ({{ record.genThumbnails?.length || 0 }})</div>
               <div class="image-row">
                 <div
                   v-for="(url, i) in record.genThumbnails" :key="i"
@@ -101,6 +123,7 @@
               </div>
             </div>
           </div>
+
         </div>
       </div>
 
@@ -128,10 +151,11 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Clock, ArrowRight, ZoomIn, ChatLineRound } from '@element-plus/icons-vue'
 import { getImageHistory } from '@/api/imageHistory'
+import { IMAGE_MODELS } from '@/api/imageStudio'
 
 // ── 状态 ──────────────────────────────────────────────────────────────────────
 const list           = ref([])
@@ -139,19 +163,26 @@ const total          = ref(0)
 const page           = ref(1)
 const pageSize       = ref(10)
 const loading        = ref(false)
-const filterDate     = ref('')
+const dateRange      = ref(null)   // [startDate, endDate]
+const filterModel    = ref('')
 const previewVisible = ref(false)
 const previewUrls    = ref([])
 const previewIndex   = ref(0)
+
+const hasFilter = computed(() =>
+  (dateRange.value && dateRange.value.length === 2) || !!filterModel.value
+)
 
 // ── 加载数据 ─────────────────────────────────────────────────────────────────
 const fetchList = async () => {
   loading.value = true
   try {
     const res = await getImageHistory({
-      page:     page.value,
-      pageSize: pageSize.value,
-      date:     filterDate.value || undefined,
+      page:      page.value,
+      pageSize:  pageSize.value,
+      startDate: dateRange.value?.[0] || undefined,
+      endDate:   dateRange.value?.[1] || undefined,
+      model:     filterModel.value    || undefined,
     })
     list.value  = res.data.list  || []
     total.value = res.data.total || 0
@@ -162,8 +193,15 @@ const fetchList = async () => {
   }
 }
 
-const handleDateChange = () => {
+const handleFilterChange = () => {
   page.value = 1
+  fetchList()
+}
+
+const handleReset = () => {
+  dateRange.value   = null
+  filterModel.value = ''
+  page.value        = 1
   fetchList()
 }
 
@@ -185,17 +223,17 @@ onMounted(fetchList)
 </script>
 
 <style scoped>
-/* ── 整体布局 ─────────────────────────────────────────────────────────────── */
 .history-page {
   padding: 24px;
   height: 100%;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 16px;
   box-sizing: border-box;
   overflow: hidden;
 }
 
+/* 标题栏 */
 .studio-header {
   display: flex; align-items: center; justify-content: space-between;
   background: linear-gradient(135deg, #f59e0b 0%, #ef4444 100%);
@@ -211,7 +249,14 @@ onMounted(fetchList)
 .studio-header h2 { margin: 0; font-size: 20px; font-weight: 700; }
 .studio-header p  { margin: 4px 0 0; font-size: 13px; opacity: .85; }
 
-/* ── 内容区 ──────────────────────────────────────────────────────────────── */
+/* 筛选栏 */
+.filter-bar {
+  display: flex; align-items: center; gap: 12px; flex-shrink: 0;
+  background: #fff; border-radius: 12px;
+  padding: 14px 20px; box-shadow: 0 2px 12px rgba(0,0,0,.06);
+}
+
+/* 内容区 */
 .history-body {
   flex: 1; overflow-y: auto;
   display: flex; flex-direction: column; gap: 16px;
@@ -236,7 +281,7 @@ onMounted(fetchList)
 .result-empty p { margin: 0; color: #64748b; font-size: 14px; }
 .empty-sub { font-size: 12px; color: #94a3b8 !important; }
 
-/* ── 记录卡片 ─────────────────────────────────────────────────────────────── */
+/* 记录列表 */
 .record-list { display: flex; flex-direction: column; gap: 16px; }
 
 .record-card {
@@ -245,13 +290,11 @@ onMounted(fetchList)
   display: flex; flex-direction: column; gap: 14px;
 }
 
-/* 卡片头部 */
 .record-header { display: flex; align-items: center; justify-content: space-between; }
 .record-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .record-time { font-size: 13px; color: #64748b; font-weight: 500; }
 .record-model { font-family: monospace; }
 
-/* 提示词 */
 .record-prompt {
   display: flex; align-items: flex-start; gap: 8px;
   background: #f8fafc; border-radius: 10px; padding: 10px 14px;
@@ -261,14 +304,10 @@ onMounted(fetchList)
 .record-prompt .el-icon { color: #f59e0b; flex-shrink: 0; margin-top: 2px; }
 
 /* 图片区 */
-.record-images {
-  display: flex; align-items: flex-start; gap: 16px;
-}
-
+.record-images { display: flex; align-items: flex-start; gap: 16px; }
 .image-group { display: flex; flex-direction: column; gap: 8px; }
 .flex-1 { flex: 1; }
 .image-group-label { font-size: 11px; color: #94a3b8; font-weight: 500; }
-
 .image-row { display: flex; flex-wrap: wrap; gap: 8px; }
 
 .image-thumb {
@@ -289,7 +328,6 @@ onMounted(fetchList)
 .gen-thumb:hover .thumb-mask { opacity: 1; }
 .thumb-mask .el-icon { font-size: 22px; color: #fff; }
 
-/* 箭头 */
 .arrow-wrap {
   display: flex; align-items: center; justify-content: center;
   padding-top: 28px; color: #94a3b8; font-size: 20px; flex-shrink: 0;
