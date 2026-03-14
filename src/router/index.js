@@ -113,12 +113,19 @@ export const asyncRoutes = [
   {
     path: '/prompt',
     component: () => import('@/layout/index.vue'),
+    meta: { title: '提示词', icon: 'Opportunity', roles: ['admin', 'editor'] },
     children: [
       {
         path: 'promptGen',
         name: 'PromptGen',
         component: () => import('@/views/image/promptGen.vue'),
-        meta: { title: '提示词生成', icon: 'MagicStick', roles: ['admin', 'editor'] },
+        meta: { title: '提示词生成', icon: 'Opportunity', roles: ['admin', 'editor'] },
+      },
+      {
+        path: 'preset',
+        name: 'PromptPreset',
+        component: () => import('@/views/prompt/preset.vue'),
+        meta: { title: '预设管理', icon: 'Setting', roles: ['admin', 'editor'] },
       },
     ],
   },

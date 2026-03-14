@@ -10,6 +10,9 @@
           <p>上传图片，AI 自动理解内容并生成可用于图片生成的提示词</p>
         </div>
       </div>
+      <el-button size="small" plain @click="$router.push('/prompt/preset')">
+        <el-icon><Setting /></el-icon> 管理预设
+      </el-button>
     </div>
 
     <!-- 主工作区 -->
@@ -44,22 +47,50 @@
           <el-icon class="preview-remove" @click="removeFile"><Close /></el-icon>
         </div>
 
-        <!-- 风格选择 -->
-        <div class="style-area">
-          <div class="panel-title" style="margin-bottom:10px">提示词风格</div>
-          <div class="style-options">
-            <div
-              v-for="s in styles" :key="s.value"
-              class="style-option"
-              :class="{ active: selectedStyle === s.value }"
-              @click="selectedStyle = s.value"
+        <!-- 预设选择（搜索下拉） -->
+        <div class="preset-area">
+          <div class="panel-title" style="margin-bottom:8px">
+            分析预设
+            <span class="optional">（选填，默认通用分析）</span>
+          </div>
+          <el-select
+            v-model="selectedPresetId"
+            placeholder="搜索或选择预设..."
+            filterable
+            remote
+            clearable
+            :remote-method="handleSearch"
+            :loading="presetLoading"
+            style="width:100%"
+          >
+            <el-option
+              v-for="p in presetOptions"
+              :key="p.id"
+              :label="p.name"
+              :value="p.id"
             >
-              <span class="style-icon">{{ s.icon }}</span>
-              <div>
-                <div class="style-name">{{ s.label }}</div>
-                <div class="style-desc">{{ s.desc }}</div>
+              <div class="preset-option">
+                <div class="preset-option-top">
+                  <span class="preset-name">{{ p.name }}</span>
+                  <el-tag v-if="p.isSystem" size="small" type="info">内置</el-tag>
+                </div>
+                <div class="preset-desc-text" v-if="p.description">{{ p.description }}</div>
               </div>
-            </div>
+            </el-option>
+            <!-- 空态提示 -->
+            <template #empty>
+              <div class="select-empty">
+                <p>未找到相关预设</p>
+                <el-button size="small" text type="primary"
+                  @click="$router.push('/prompt/preset')">去新增预设</el-button>
+              </div>
+            </template>
+          </el-select>
+
+          <!-- 已选预设的说明 -->
+          <div v-if="selectedPreset" class="preset-selected-tip">
+            <el-icon><InfoFilled /></el-icon>
+            <span>{{ selectedPreset.description }}</span>
           </div>
         </div>
 
@@ -151,7 +182,6 @@
             <div class="section-title">📋 图片描述</div>
             <div class="desc-box">{{ result.description }}</div>
           </div>
-
         </div>
       </div>
     </div>
@@ -159,29 +189,48 @@
 </template>
 
 <script setup>
-defineOptions({ name: 'PromptGen' })
-import { ref } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
   UploadFilled, Close, Picture, MagicStick,
-  Opportunity, CopyDocument
+  Opportunity, CopyDocument, Setting, InfoFilled
 } from '@element-plus/icons-vue'
 import { generatePromptFromImage } from '@/api/promptGen'
+import { listPresets } from '@/api/promptPreset'
+
+defineOptions({ name: 'PromptGen' })
 
 const router = useRouter()
 
 // ── 状态 ──────────────────────────────────────────────────────────────────────
-const uploadedFile  = ref(null)
-const result        = ref(null)
-const isProcessing  = ref(false)
-const selectedStyle = ref('detailed')
+const uploadedFile    = ref(null)
+const result          = ref(null)
+const isProcessing    = ref(false)
+const selectedPresetId = ref(null)
+const presetOptions   = ref([])
+const presetLoading   = ref(false)
 
-const styles = [
-  { value: 'detailed',  icon: '🛍️', label: '电商主图', desc: '模特+场景，适合首页和列表页展示' },
-  { value: 'simple',    icon: '📦', label: '商品白底', desc: '简洁干净，适合详情页和SKU图' },
-  { value: 'artistic',  icon: '✨', label: '时尚大片', desc: '艺术感强，适合品牌宣传和海报' },
-]
+const selectedPreset = computed(() =>
+  presetOptions.value.find(p => p.id === selectedPresetId.value) || null
+)
+
+// ── 预设加载 ─────────────────────────────────────────────────────────────────
+const loadPresets = async (keyword = '') => {
+  presetLoading.value = true
+  try {
+    const res = await listPresets(keyword)
+    presetOptions.value = res.data || []
+  } catch (err) {
+    ElMessage.error('加载预设失败')
+  } finally {
+    presetLoading.value = false
+  }
+}
+
+const handleSearch = (keyword) => {
+  loadPresets(keyword)
+}
 
 // ── 文件处理 ─────────────────────────────────────────────────────────────────
 const handleFileChange = (file) => {
@@ -204,14 +253,12 @@ const removeFile = () => {
 // ── 分析 ─────────────────────────────────────────────────────────────────────
 const handleAnalyze = async () => {
   if (!uploadedFile.value) return
-
   isProcessing.value = true
   result.value = null
-
   try {
     const data = await generatePromptFromImage({
-      file:  uploadedFile.value.raw,
-      style: selectedStyle.value,
+      file:     uploadedFile.value.raw,
+      presetId: selectedPresetId.value || undefined,
     })
     result.value = data
   } catch (err) {
@@ -239,15 +286,6 @@ const appendTag = (tag) => {
     : tag
 }
 
-// 直接转路由
-// const goToStudio = () => {
-//   router.push({
-//     path:  '/image/studio',
-//     query: { prompt: result.value?.prompt || '' },
-//   })
-// }
-
-// 打开新标签
 const goToStudio = () => {
   const url = router.resolve({
     path:  '/image/studio',
@@ -255,10 +293,11 @@ const goToStudio = () => {
   }).href
   window.open(url, '_blank')
 }
+
+onMounted(() => loadPresets())
 </script>
 
 <style scoped>
-/* ── 整体布局（复用 studio 同款） ─────────────────────────────────────────── */
 .pg-page {
   padding: 24px;
   height: 100%;
@@ -290,7 +329,7 @@ const goToStudio = () => {
   gap: 20px; min-height: 0;
 }
 
-/* ── 左侧面板 ─────────────────────────────────────────────────────────────── */
+/* 左侧面板 */
 .upload-panel {
   background: #fff; border-radius: 16px;
   padding: 20px; display: flex; flex-direction: column; gap: 16px;
@@ -299,6 +338,7 @@ const goToStudio = () => {
 
 .panel-head { display: flex; align-items: center; justify-content: space-between; }
 .panel-title { font-size: 14px; font-weight: 600; color: #1e293b; }
+.optional { font-size: 11px; color: #94a3b8; font-weight: 400; }
 
 /* 上传 */
 .upload-dragger { width: 100%; }
@@ -332,21 +372,22 @@ const goToStudio = () => {
 }
 .preview-remove:hover { background: #ef4444; }
 
-/* 风格选择 */
-.style-options { display: flex; flex-direction: column; gap: 8px; }
-.style-option {
-  display: flex; align-items: center; gap: 12px;
-  border: 1.5px solid #e2e8f0; border-radius: 10px;
-  padding: 10px 12px; cursor: pointer; transition: all .2s; background: #fafafa;
+/* 预设选择 */
+.preset-area { display: flex; flex-direction: column; gap: 8px; }
+.preset-option { padding: 2px 0; }
+.preset-option-top {
+  display: flex; align-items: center;
+  justify-content: space-between; margin-bottom: 2px;
 }
-.style-option:hover { border-color: #8b5cf6; background: #faf5ff; }
-.style-option.active {
-  border-color: #8b5cf6; background: #faf5ff;
-  box-shadow: 0 0 0 3px rgba(139,92,246,.12);
+.preset-name { font-size: 13px; font-weight: 500; color: #1e293b; }
+.preset-desc-text { font-size: 11px; color: #94a3b8; }
+.preset-selected-tip {
+  display: flex; align-items: flex-start; gap: 6px;
+  font-size: 11px; color: #8b5cf6; background: #faf5ff;
+  border-radius: 8px; padding: 8px 10px;
 }
-.style-icon { font-size: 20px; flex-shrink: 0; }
-.style-name { font-size: 13px; font-weight: 600; color: #1e293b; }
-.style-desc { font-size: 11px; color: #94a3b8; margin-top: 2px; }
+.preset-selected-tip .el-icon { flex-shrink: 0; margin-top: 1px; }
+.select-empty { text-align: center; padding: 12px 0; color: #94a3b8; font-size: 13px; }
 
 /* 按钮 */
 .generate-btn {
@@ -364,18 +405,16 @@ const goToStudio = () => {
 .api-note .el-icon { color: #8b5cf6; flex-shrink: 0; }
 .api-note strong { color: #475569; }
 
-/* ── 右侧结果面板 ─────────────────────────────────────────────────────────── */
+/* 右侧结果面板 */
 .result-panel {
   background: #fff; border-radius: 16px;
   padding: 20px; display: flex; flex-direction: column; gap: 16px;
   box-shadow: 0 2px 12px rgba(0,0,0,.06); overflow-y: auto;
 }
 
-/* 空状态 */
 .result-empty {
   flex: 1; display: flex; flex-direction: column;
-  align-items: center; justify-content: center;
-  gap: 12px; padding: 60px 0;
+  align-items: center; justify-content: center; gap: 12px; padding: 60px 0;
 }
 .empty-illustration { position: relative; width: 80px; height: 80px; margin-bottom: 8px; }
 .empty-circle { position: absolute; border-radius: 50%; opacity: .15; }
@@ -385,7 +424,7 @@ const goToStudio = () => {
 .empty-icon {
   font-size: 32px; color: #94a3b8;
   position: absolute; top: 50%; left: 50%;
-  transform: translate(-50%, -50%); z-index: 1;
+  transform: translate(-50%,-50%); z-index: 1;
 }
 .result-empty p { margin: 0; color: #64748b; font-size: 14px; }
 .empty-sub { font-size: 12px; color: #94a3b8 !important; }
@@ -399,13 +438,12 @@ const goToStudio = () => {
 .spinner-ring {
   width: 64px; height: 64px; border-radius: 50%;
   border: 3px solid #ede9fe; border-top-color: #8b5cf6;
-  animation: spin 1s linear infinite;
-  position: absolute; top: 0; left: 0;
+  animation: spin 1s linear infinite; position: absolute; top: 0; left: 0;
 }
 .spinner-icon {
   font-size: 28px; color: #8b5cf6;
   position: absolute; top: 50%; left: 50%;
-  transform: translate(-50%, -50%);
+  transform: translate(-50%,-50%);
 }
 .processing-text { font-size: 15px; font-weight: 600; color: #1e293b; margin: 0 0 4px; }
 .processing-sub { font-size: 12px; color: #94a3b8; margin: 0; }
@@ -413,22 +451,17 @@ const goToStudio = () => {
 
 /* 结果 */
 .result-body { display: flex; flex-direction: column; gap: 20px; }
-
 .result-section { display: flex; flex-direction: column; gap: 10px; }
-
 .section-head {
   display: flex; align-items: center; justify-content: space-between;
 }
 .section-title { font-size: 14px; font-weight: 600; color: #1e293b; }
 .section-actions { display: flex; gap: 8px; }
-
 .prompt-box :deep(.el-textarea__inner) {
   font-family: monospace; font-size: 13px;
   background: #f8fafc; border-color: #e2e8f0;
   line-height: 1.7; color: #334155;
 }
-
-/* 标签 */
 .tags-wrap { display: flex; flex-wrap: wrap; gap: 6px; }
 .result-tag {
   cursor: pointer; transition: all .2s;
@@ -436,8 +469,6 @@ const goToStudio = () => {
 }
 .result-tag:hover { background: #8b5cf6; color: #fff; border-color: #8b5cf6; }
 .tags-hint { font-size: 11px; color: #94a3b8; margin: 0; }
-
-/* 描述 */
 .desc-box {
   background: #f8fafc; border-radius: 10px;
   padding: 14px 16px; font-size: 13px; color: #475569;
