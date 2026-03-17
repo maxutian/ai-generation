@@ -76,6 +76,14 @@ export const useAuthStore = defineStore('auth', {
           children,
         })
       }
+
+      // 通配符必须在所有动态路由注册完之后再加
+      // 确保刷新时动态路由能正确匹配，不会被通配符提前拦截跳 404
+      router.addRoute({
+        path:     '/:pathMatch(.*)*',
+        redirect: '/404',
+        meta:     { hidden: true },
+      })
     },
 
     // 登出

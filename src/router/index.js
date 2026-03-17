@@ -18,12 +18,8 @@ export const constantRoutes = [
     path: '/',
     redirect: '/image/studio',
   },
-  // 通配符 - 必须放最后
-  {
-    path: '/:pathMatch(.*)*',
-    redirect: '/404',
-    meta: { hidden: true },
-  },
+  // 通配符在动态路由注册完后由 store/auth.js 动态添加
+  // 确保动态路由优先匹配，不会被通配符提前拦截
 ]
 
 // 动态路由由登录后从后端拉取菜单数据，通过 addRoute 动态注册
