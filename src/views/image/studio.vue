@@ -80,23 +80,26 @@
         <!-- 模型选择 -->
         <div class="model-selector">
           <div class="prompt-label" style="margin-bottom:8px">模型</div>
-          <div class="model-options">
-            <div
+          <el-select v-model="selectedModel" style="width:100%">
+            <el-option
               v-for="m in IMAGE_MODELS" :key="m.id"
-              class="model-option"
-              :class="{ active: selectedModel === m.id }"
-              @click="selectedModel = m.id"
+              :label="m.name" :value="m.id"
             >
-              <div class="model-option-top">
-                <span class="model-name">{{ m.name }}</span>
-                <span class="model-tag" :class="`tag-${m.tag}`">{{ m.tag }}</span>
+              <div class="model-select-option">
+                <div class="model-select-left">
+                  <span class="model-name">{{ m.name }}</span>
+                  <span class="model-speed">⚡ {{ m.speed }}</span>
+                </div>
+                <div class="model-select-right">
+                  <span class="model-tag" :class="`tag-${m.tag}`">{{ m.tag }}</span>
+                  <span class="model-stars">{{ '★'.repeat(m.quality) }}{{ '☆'.repeat(3 - m.quality) }}</span>
+                </div>
               </div>
-              <div class="model-desc">{{ m.desc }}</div>
-              <div class="model-meta">
-                <span class="model-speed">⚡ {{ m.speed }}</span>
-                <span class="model-stars">{{ '★'.repeat(m.quality) }}{{ '☆'.repeat(3 - m.quality) }}</span>
-              </div>
-            </div>
+            </el-option>
+          </el-select>
+          <!-- 当前选中模型的描述 -->
+          <div class="model-selected-tip" v-if="currentModel">
+            {{ currentModel.desc }}
           </div>
         </div>
 
@@ -104,7 +107,7 @@
         <div class="prompt-area">
           <div class="prompt-label">提示词 <span class="optional">（无参考图时必填）</span></div>
           <el-input
-            v-model="prompt" type="textarea" :rows="3" resize="none"
+            v-model="prompt" type="textarea" :rows="6" resize="vertical"
             placeholder="描述你想生成的图片，例如：一只赛博朋克风格的猫坐在霓虹灯下..."
           />
           <div class="prompt-tags">
@@ -492,19 +495,14 @@ const clearResults = () => {
 .add-btn-inner .el-icon { font-size: 18px; }
 
 /* 模型选择 */
-.model-options { display: flex; flex-direction: column; gap: 8px; }
-.model-option {
-  border: 1.5px solid #e2e8f0; border-radius: 10px;
-  padding: 10px 12px; cursor: pointer; transition: all .2s;
-  background: #fafafa;
+.model-select-option {
+  display: flex; align-items: center;
+  justify-content: space-between; width: 100%;
 }
-.model-option:hover { border-color: #0ea5e9; background: #f0f9ff; }
-.model-option.active {
-  border-color: #0ea5e9; background: #f0f9ff;
-  box-shadow: 0 0 0 3px rgba(14,165,233,.12);
-}
-.model-option-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 3px; }
+.model-select-left { display: flex; align-items: center; gap: 8px; }
+.model-select-right { display: flex; align-items: center; gap: 6px; }
 .model-name { font-size: 13px; font-weight: 600; color: #1e293b; }
+.model-speed { font-size: 11px; color: #0ea5e9; }
 .model-tag {
   font-size: 10px; font-weight: 700; padding: 1px 6px;
   border-radius: 4px; letter-spacing: .3px;
@@ -512,10 +510,12 @@ const clearResults = () => {
 .tag-推荐 { background: #dbeafe; color: #1d4ed8; }
 .tag-最强 { background: #fce7f3; color: #9d174d; }
 .tag-极速 { background: #d1fae5; color: #065f46; }
-.model-desc { font-size: 11px; color: #64748b; margin-bottom: 5px; }
-.model-meta { display: flex; align-items: center; justify-content: space-between; }
-.model-speed { font-size: 11px; color: #0ea5e9; font-weight: 500; }
 .model-stars { font-size: 11px; color: #f59e0b; letter-spacing: 1px; }
+.model-selected-tip {
+  font-size: 11px; color: #64748b;
+  background: #f8fafc; border-radius: 8px;
+  padding: 6px 10px; margin-top: 4px;
+}
 
 /* 提示词 */
 .prompt-area { display: flex; flex-direction: column; gap: 8px; }
