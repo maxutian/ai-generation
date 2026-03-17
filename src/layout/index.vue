@@ -8,7 +8,7 @@
         <span v-if="!isCollapse" class="logo-text">Admin System</span>
       </div>
 
-      <!-- 菜单 -->
+      <!-- 菜单（从后端动态获取） -->
       <el-menu
         :default-active="activeMenu"
         :collapse="isCollapse"
@@ -19,40 +19,42 @@
         router
         class="sidebar-menu"
       >
-        <template v-for="route in menuRoutes" :key="route.path">
-          <!-- 无子菜单 -->
+        <template v-for="menu in authStore.menus" :key="menu.id">
+
+          <!-- 无子菜单（叶子节点） -->
           <el-menu-item
-            v-if="!route.children || route.children.length === 0"
-            :index="route.path"
+            v-if="!menu.children || menu.children.length === 0"
+            :index="menu.path"
           >
-            <el-icon><component :is="route.meta?.icon" /></el-icon>
-            <template #title>{{ route.meta?.title }}</template>
+            <el-icon><component :is="menu.icon" /></el-icon>
+            <template #title>{{ menu.title }}</template>
           </el-menu-item>
 
-          <!-- 单个子菜单（直接展示） -->
+          <!-- 只有一个子菜单（直接展示，不折叠） -->
           <el-menu-item
-            v-else-if="route.children.length === 1"
-            :index="route.children[0].path.startsWith('/') ? route.children[0].path : `${route.path}/${route.children[0].path}`"
+            v-else-if="menu.children.length === 1"
+            :index="menu.children[0].path"
           >
-            <el-icon><component :is="route.children[0].meta?.icon || route.meta?.icon" /></el-icon>
-            <template #title>{{ route.children[0].meta?.title || route.meta?.title }}</template>
+            <el-icon><component :is="menu.children[0].icon || menu.icon" /></el-icon>
+            <template #title>{{ menu.children[0].title }}</template>
           </el-menu-item>
 
-          <!-- 多个子菜单 -->
-          <el-sub-menu v-else :index="route.path">
+          <!-- 多个子菜单（折叠组） -->
+          <el-sub-menu v-else :index="String(menu.id)">
             <template #title>
-              <el-icon><component :is="route.meta?.icon" /></el-icon>
-              <span>{{ route.meta?.title }}</span>
+              <el-icon><component :is="menu.icon" /></el-icon>
+              <span>{{ menu.title }}</span>
             </template>
             <el-menu-item
-              v-for="child in route.children"
-              :key="child.path"
-              :index="`${route.path}/${child.path}`"
+              v-for="child in menu.children"
+              :key="child.id"
+              :index="child.path"
             >
-              <el-icon><component :is="child.meta?.icon" /></el-icon>
-              <template #title>{{ child.meta?.title }}</template>
+              <el-icon><component :is="child.icon" /></el-icon>
+              <template #title>{{ child.title }}</template>
             </el-menu-item>
           </el-sub-menu>
+
         </template>
       </el-menu>
     </el-aside>
@@ -137,16 +139,26 @@ const isCollapse = ref(false)
 // 当前激活菜单
 const activeMenu = computed(() => route.path)
 
-// 动态菜单（过滤 hidden）
-const menuRoutes = computed(() => {
-  return authStore.addedRoutes.filter(r => !r.meta?.hidden)
-})
-
-// 面包屑
+// 面包屑：从后端菜单树中找到当前路径的层级
 const breadcrumbs = computed(() => {
-  return route.matched
-    .filter(r => r.meta?.title)
-    .map(r => ({ title: r.meta.title, path: r.path }))
+  const result = []
+  const findPath = (menus, path) => {
+    for (const menu of menus) {
+      if (menu.path === path) {
+        result.push({ title: menu.title, path: menu.path })
+        return true
+      }
+      if (menu.children?.length) {
+        if (findPath(menu.children, path)) {
+          result.unshift({ title: menu.title, path: menu.path })
+          return true
+        }
+      }
+    }
+    return false
+  }
+  findPath(authStore.menus, route.path)
+  return result
 })
 
 const toggleCollapse = () => {

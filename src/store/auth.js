@@ -1,43 +1,39 @@
 import { defineStore } from 'pinia'
 import { login, logout, getUserInfo } from '@/api/auth'
-import { asyncRoutes, constantRoutes } from '@/router'
+import { getUserMenu } from '@/api/menu'
+import { constantRoutes } from '@/router'
 import router from '@/router'
 
-// 根据角色过滤路由
-function filterAsyncRoutes(routes, roles) {
-  const res = []
-  routes.forEach(route => {
-    const tmp = { ...route }
-    if (hasPermission(roles, tmp)) {
-      if (tmp.children) {
-        tmp.children = filterAsyncRoutes(tmp.children, roles)
-      }
-      res.push(tmp)
-    }
-  })
-  return res
-}
-
-function hasPermission(roles, route) {
-  if (route.meta && route.meta.roles) {
-    return roles.some(role => route.meta.roles.includes(role))
-  }
-  return true
+// 所有页面组件的映射表，供动态 addRoute 使用
+const componentMap = {
+  'dashboard/index':    () => import('@/views/dashboard/index.vue'),
+  'user/list':          () => import('@/views/user/list.vue'),
+  'user/profile':       () => import('@/views/user/profile.vue'),
+  'role/list':          () => import('@/views/role/list.vue'),
+  'role/permission':    () => import('@/views/role/permission.vue'),
+  'product/list':       () => import('@/views/product/list.vue'),
+  'product/category':   () => import('@/views/product/category.vue'),
+  'image/studio':       () => import('@/views/image/studio.vue'),
+  'image/history':      () => import('@/views/image/history.vue'),
+  'image/promptGen':    () => import('@/views/image/promptGen.vue'),
+  'prompt/history':     () => import('@/views/prompt/history.vue'),
+  'prompt/preset':      () => import('@/views/prompt/preset.vue'),
+  'system/menu':        () => import('@/views/system/menu.vue'),
 }
 
 export const useAuthStore = defineStore('auth', {
   state: () => ({
-    token: localStorage.getItem('admin_token') || '',
+    token:    localStorage.getItem('admin_token') || '',
     userInfo: null,
-    roles: [],
-    addedRoutes: [],
-    menus: [],
+    roles:    [],
+    menus:    [],    // 后端返回的菜单树，侧边栏渲染用
+    routes:   [],    // 后端返回的路由列表，addRoute 用
   }),
 
   getters: {
     isLoggedIn: state => !!state.token,
-    username: state => state.userInfo?.username || '',
-    avatar: state => state.userInfo?.avatar || '',
+    username:   state => state.userInfo?.username || '',
+    avatar:     state => state.userInfo?.avatar   || '',
   },
 
   actions: {
@@ -49,55 +45,59 @@ export const useAuthStore = defineStore('auth', {
       localStorage.setItem('admin_token', res.data.token)
     },
 
-    // 获取用户信息并生成动态路由
+    // 获取用户信息 + 菜单 + 动态路由
     async getUserInfoAction() {
-      const res = await getUserInfo()
-      const { user, roles } = res.data
+      // 1. 获取用户基本信息和角色
+      const infoRes = await getUserInfo()
+      const { user, roles } = infoRes.data
       this.userInfo = user
-      this.roles = roles
+      this.roles    = roles
 
-      // 根据角色过滤路由
-      const accessedRoutes = filterAsyncRoutes(asyncRoutes, roles)
-      this.addedRoutes = accessedRoutes
-      this.menus = this._buildMenus([...constantRoutes, ...accessedRoutes])
+      // 2. 从后端拉取菜单和路由
+      const menuRes = await getUserMenu()
+      const { menus, routes } = menuRes.data
+      this.menus  = menus   // 侧边栏用
+      this.routes = routes  // addRoute 用
 
-      // 动态添加路由
-      accessedRoutes.forEach(route => {
-        router.addRoute(route)
-      })
+      // 3. 动态注册路由，全部挂到同一个 layout 父路由下
+      const children = routes
+        .filter(route => componentMap[route.component])
+        .map(route => ({
+          path:      route.path,
+          name:      route.name || route.path.replace(/\//g, '_').replace(/^_/, ''),
+          component: componentMap[route.component],
+          meta:      { title: route.title, hidden: route.hidden },
+        }))
 
-      return accessedRoutes
-    },
-
-    // 构建菜单树（过滤 hidden）
-    _buildMenus(routes) {
-      return routes.filter(r => !r.meta?.hidden).map(r => ({
-        ...r,
-        children: r.children ? this._buildMenus(r.children) : [],
-      }))
+      if (children.length > 0) {
+        router.addRoute({
+          path:      '/',
+          component: () => import('@/layout/index.vue'),
+          children,
+        })
+      }
     },
 
     // 登出
     async logoutAction() {
-      try {
-        await logout()
-      } finally {
-        this.token = ''
+      try { await logout() } finally {
+        this.token    = ''
         this.userInfo = null
-        this.roles = []
-        this.addedRoutes = []
+        this.roles    = []
+        this.menus    = []
+        this.routes   = []
         localStorage.removeItem('admin_token')
-        // 重置路由
         location.href = '/login'
       }
     },
 
     // 重置状态
     resetState() {
-      this.token = ''
+      this.token    = ''
       this.userInfo = null
-      this.roles = []
-      this.addedRoutes = []
+      this.roles    = []
+      this.menus    = []
+      this.routes   = []
       localStorage.removeItem('admin_token')
     },
   },
