@@ -1,7 +1,6 @@
 import { defineStore } from 'pinia'
 import { login, logout, getUserInfo } from '@/api/auth'
 import { getUserMenu } from '@/api/menu'
-import { constantRoutes } from '@/router'
 import router from '@/router'
 
 // 所有页面组件的映射表，供动态 addRoute 使用
@@ -21,13 +20,40 @@ const componentMap = {
   'system/menu':        () => import('@/views/system/menu.vue'),
 }
 
+/** 从菜单树里取第一个叶子节点的 path */
+function getFirstLeafPath(menus) {
+  for (const menu of menus) {
+    if (menu.children?.length) {
+      const found = getFirstLeafPath(menu.children)
+      if (found) return found
+    } else if (menu.path) {
+      return menu.path
+    }
+  }
+  return null
+}
+
+/** 从菜单树里取第一个叶子节点完整信息 */
+function findFirstLeafMenu(menus) {
+  for (const menu of menus) {
+    if (menu.children?.length) {
+      const found = findFirstLeafMenu(menu.children)
+      if (found) return found
+    } else if (menu.path) {
+      return menu
+    }
+  }
+  return null
+}
+
 export const useAuthStore = defineStore('auth', {
   state: () => ({
     token:    localStorage.getItem('admin_token') || '',
     userInfo: null,
     roles:    [],
-    menus:    [],    // 后端返回的菜单树，侧边栏渲染用
-    routes:   [],    // 后端返回的路由列表，addRoute 用
+    menus:    [],      // 后端返回的菜单树，侧边栏渲染用
+    routes:   [],      // 后端返回的路由列表，addRoute 用
+    homePath: '',      // 当前用户首页路径（第一个有权限的叶子菜单）
   }),
 
   getters: {
@@ -56,10 +82,13 @@ export const useAuthStore = defineStore('auth', {
       // 2. 从后端拉取菜单和路由
       const menuRes = await getUserMenu()
       const { menus, routes } = menuRes.data
-      this.menus  = menus   // 侧边栏用
-      this.routes = routes  // addRoute 用
+      this.menus  = menus
+      this.routes = routes
 
-      // 3. 动态注册路由，全部挂到同一个 layout 父路由下
+      // 3. 取第一个叶子菜单路径作为首页
+      this.homePath = getFirstLeafPath(menus) || '/404'
+
+      // 4. 动态注册路由
       const children = routes
         .filter(route => componentMap[route.component])
         .map(route => ({
@@ -77,12 +106,21 @@ export const useAuthStore = defineStore('auth', {
         })
       }
 
-      // 通配符必须在所有动态路由注册完之后再加
-      // 确保刷新时动态路由能正确匹配，不会被通配符提前拦截跳 404
+      // 5. 通配符在所有动态路由注册完后再加
       router.addRoute({
         path:     '/:pathMatch(.*)*',
         redirect: '/404',
         meta:     { hidden: true },
+      })
+
+      // 6. 初始化固定首页标签（动态，用该用户实际有权限的第一个菜单）
+      const homeMenu = findFirstLeafMenu(menus)
+      const { useTabsStore } = await import('@/store/tabs')
+      const tabsStore = useTabsStore()
+      tabsStore.initHomeTab({
+        path:  this.homePath,
+        name:  homeMenu?.name || '',
+        title: homeMenu?.title || '首页',
       })
     },
 
@@ -94,6 +132,7 @@ export const useAuthStore = defineStore('auth', {
         this.roles    = []
         this.menus    = []
         this.routes   = []
+        this.homePath = ''
         localStorage.removeItem('admin_token')
         location.href = '/login'
       }
@@ -106,6 +145,7 @@ export const useAuthStore = defineStore('auth', {
       this.roles    = []
       this.menus    = []
       this.routes   = []
+      this.homePath = ''
       localStorage.removeItem('admin_token')
     },
   },

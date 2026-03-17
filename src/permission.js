@@ -13,7 +13,9 @@ router.beforeEach(async (to, from, next) => {
 
   if (authStore.token) {
     if (to.path === '/login') {
-      next({ path: '/' })
+      // 已登录访问登录页，跳到首页
+      const authStore = useAuthStore()
+      next({ path: authStore.homePath || '/' })
       NProgress.done()
     } else {
       // 已有用户信息，直接放行

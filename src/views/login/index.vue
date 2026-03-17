@@ -119,8 +119,9 @@ const handleLogin = async () => {
     await authStore.loginAction(form)
     await authStore.getUserInfoAction()
     ElMessage.success('登录成功')
-    const redirect = route.query.redirect || '/dashboard'
-    router.push(redirect)
+    // 有 redirect 参数时跳回原页面，否则跳到该用户第一个有权限的菜单
+    const redirect = route.query.redirect
+    router.replace(redirect || authStore.homePath)
   } catch (e) {
     // 错误提示已由 request.js 拦截器统一处理，此处不重复弹窗
   } finally {
