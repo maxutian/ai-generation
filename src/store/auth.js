@@ -114,12 +114,13 @@ export const useAuthStore = defineStore('auth', {
       })
 
       // 6. 初始化固定首页标签（动态，用该用户实际有权限的第一个菜单）
-      const homeMenu = findFirstLeafMenu(menus)
+      const homeMenu  = findFirstLeafMenu(menus)
+      const homeRoute = routes.find(r => r.path === this.homePath)
       const { useTabsStore } = await import('@/store/tabs')
       const tabsStore = useTabsStore()
       tabsStore.initHomeTab({
         path:  this.homePath,
-        name:  homeMenu?.name || '',
+        name:  homeRoute?.name || '',
         title: homeMenu?.title || '首页',
       })
     },
