@@ -58,7 +58,7 @@
         </el-button>
       </el-form>
 
-      <div class="demo-accounts">
+      <!-- <div class="demo-accounts">
         <p class="demo-title">演示账号</p>
         <div class="demo-list">
           <div
@@ -71,7 +71,7 @@
             <span class="demo-user">{{ acc.username }} / {{ acc.password }}</span>
           </div>
         </div>
-      </div>
+      </div> -->
     </div>
   </div>
 </template>
@@ -122,7 +122,7 @@ const handleLogin = async () => {
     const redirect = route.query.redirect || '/dashboard'
     router.push(redirect)
   } catch (e) {
-    ElMessage.error(e.message || '登录失败')
+    // 错误提示已由 request.js 拦截器统一处理，此处不重复弹窗
   } finally {
     loading.value = false
   }

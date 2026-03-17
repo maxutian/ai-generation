@@ -46,9 +46,13 @@ service.interceptors.response.use(
     return res
   },
   error => {
+    // 优先取后端返回的业务错误信息，没有才显示网络错误
     const msg = error.response?.data?.message || error.message || '网络错误'
-    ElMessage.error(msg)
-    return Promise.reject(error)
+    // 401 不弹 toast，由业务层处理跳转
+    if (error.response?.status !== 401) {
+      ElMessage.error(msg)
+    }
+    return Promise.reject(new Error(msg))
   }
 )
 
