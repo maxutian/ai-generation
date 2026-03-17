@@ -45,7 +45,7 @@
 
         <div class="form-extra">
           <el-checkbox v-model="rememberMe">记住我</el-checkbox>
-          <a class="forgot-link" href="#">忘记密码？</a>
+          <!-- <a class="forgot-link" href="#">忘记密码？</a> -->
         </div>
 
         <el-button
@@ -77,7 +77,7 @@
 </template>
 
 <script setup>
-import { ref, reactive } from 'vue'
+import { ref, reactive, onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { User, Lock } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/store/auth'
@@ -91,9 +91,22 @@ const formRef = ref()
 const loading = ref(false)
 const rememberMe = ref(false)
 
+// 页面加载时读取记住的账号
+onMounted(() => {
+  const saved = localStorage.getItem('remembered_account')
+  if (saved) {
+    try {
+      const { username, password } = JSON.parse(saved)
+      form.username  = username || ''
+      form.password  = password || ''
+      rememberMe.value = true
+    } catch {}
+  }
+})
+
 const form = reactive({
-  username: 'admin',
-  password: '123456',
+  username: '',
+  password: '',
 })
 
 const rules = {
@@ -117,6 +130,15 @@ const handleLogin = async () => {
   loading.value = true
   try {
     await authStore.loginAction(form)
+
+    // 记住我：勾选则存账号密码，否则清除
+    if (rememberMe.value) {
+      localStorage.setItem('remembered_account',
+        JSON.stringify({ username: form.username, password: form.password }))
+    } else {
+      localStorage.removeItem('remembered_account')
+    }
+
     await authStore.getUserInfoAction()
     ElMessage.success('登录成功')
     // 有 redirect 参数时跳回原页面，否则跳到该用户第一个有权限的菜单
