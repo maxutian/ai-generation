@@ -19,7 +19,7 @@ function getAuthHeaders() {
   return headers
 }
 
-// ── 可用模型（与原版保持一致）────────────────────────────────────────────────
+// ── 可用模型 ─────────────────────────────────────────────────────────────────
 export const IMAGE_MODELS = [
   {
     id:          'gemini-3.1-flash-image-preview',
@@ -30,15 +30,15 @@ export const IMAGE_MODELS = [
     supportsRes: true,
     tag:         '推荐',
   },
-  // {
-  //   id:          'gemini-3-pro-image-preview',
-  //   name:        'Nano Banana Pro',
-  //   desc:        '最高质量 · 支持14张参考图 · 思考模式',
-  //   speed:       '~10s',
-  //   quality:     3,
-  //   supportsRes: true,
-  //   tag:         '最强',
-  // },
+  {
+    id:          'gemini-3-pro-image-preview',
+    name:        'Nano Banana Pro',
+    desc:        '最高质量 · 支持14张参考图 · 思考模式',
+    speed:       '~10s',
+    quality:     3,
+    supportsRes: true,
+    tag:         '最强',
+  },
   {
     id:          'gemini-2.5-flash-image',
     name:        'Nano Banana',
@@ -47,6 +47,24 @@ export const IMAGE_MODELS = [
     quality:     2,
     supportsRes: false,
     tag:         '极速',
+  },
+  {
+    id:          'seedream-5-lite',
+    name:        'Seedream 5 Lite',
+    desc:        '即梦5.0轻量版 · 构图角度准确 · 中文提示词强',
+    speed:       '~10s',
+    quality:     3,
+    supportsRes: false,
+    tag:         '构图',
+  },
+  {
+    id:          'two-stage',
+    name:        'Seedream + Banana',
+    desc:        'Seedream 构图 · Gemini 背景 · 两阶段专业生成',
+    speed:       '~20s',
+    quality:     3,
+    supportsRes: true,
+    tag:         '专业',
   },
 ]
 

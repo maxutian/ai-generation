@@ -120,20 +120,20 @@
 
         <!-- 参数配置 -->
         <div class="config-row">
-          <template v-if="currentModel?.supportsRes">
-            <div class="config-item">
-              <label>宽高比</label>
-              <el-select v-model="aspectRatio" size="small">
-                <el-option v-for="r in ASPECT_RATIOS" :key="r" :label="r" :value="r" />
-              </el-select>
-            </div>
-            <div class="config-item">
-              <label>分辨率</label>
-              <el-select v-model="resolution" size="small">
-                <el-option v-for="r in RESOLUTIONS" :key="r" :label="r" :value="r" />
-              </el-select>
-            </div>
-          </template>
+          <!-- 宽高比：所有模型都支持 -->
+          <div class="config-item">
+            <label>宽高比</label>
+            <el-select v-model="aspectRatio" size="small">
+              <el-option v-for="r in ASPECT_RATIOS" :key="r" :label="r" :value="r" />
+            </el-select>
+          </div>
+          <!-- 分辨率：仅 supportsRes 的模型显示 -->
+          <div class="config-item" v-if="currentModel?.supportsRes">
+            <label>分辨率</label>
+            <el-select v-model="resolution" size="small">
+              <el-option v-for="r in RESOLUTIONS" :key="r" :label="r" :value="r" />
+            </el-select>
+          </div>
           <div class="config-item">
             <label>生成数量</label>
             <el-input-number
@@ -510,6 +510,8 @@ const clearResults = () => {
 .tag-推荐 { background: #dbeafe; color: #1d4ed8; }
 .tag-最强 { background: #fce7f3; color: #9d174d; }
 .tag-极速 { background: #d1fae5; color: #065f46; }
+.tag-构图 { background: #fef3c7; color: #92400e; }
+.tag-专业 { background: #ede9fe; color: #5b21b6; }
 .model-stars { font-size: 11px; color: #f59e0b; letter-spacing: 1px; }
 .model-selected-tip {
   font-size: 11px; color: #64748b;
