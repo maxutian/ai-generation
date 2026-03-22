@@ -105,7 +105,18 @@
 
         <!-- 提示词 -->
         <div class="prompt-area">
-          <div class="prompt-label">提示词 <span class="optional">（无参考图时必填）</span></div>
+          <div class="prompt-label-row">
+            <div class="prompt-label">提示词 <span class="optional">（无参考图时必填）</span></div>
+            <el-button
+              size="small" plain
+              :loading="optimizing"
+              :disabled="!prompt.trim()"
+              @click="handleOptimize"
+            >
+              <el-icon v-if="!optimizing"><MagicStick /></el-icon>
+              {{ optimizing ? '优化中...' : '优化提示词' }}
+            </el-button>
+          </div>
           <el-input
             v-model="prompt" type="textarea" :rows="6" resize="vertical"
             placeholder="描述你想生成的图片，例如：一只赛博朋克风格的猫坐在霓虹灯下..."
@@ -117,6 +128,27 @@
             >{{ tag }}</el-tag>
           </div>
         </div>
+
+        <!-- 提示词优化预览弹窗 -->
+        <el-dialog
+          v-model="optimizeVisible"
+          title="优化后的提示词"
+          width="560px"
+          destroy-on-close
+          :close-on-click-modal="false"
+        >
+          <div class="optimize-hint">AI 已根据你的描述和所选模型自动优化，可在下方直接修改：</div>
+          <el-input
+            v-model="optimizedPrompt"
+            type="textarea"
+            :rows="8"
+            resize="vertical"
+          />
+          <template #footer>
+            <el-button @click="optimizeVisible = false">取消</el-button>
+            <el-button type="primary" @click="applyOptimizedPrompt">填入并关闭</el-button>
+          </template>
+        </el-dialog>
 
         <!-- 参数配置 -->
         <div class="config-row">
@@ -256,7 +288,8 @@ import {
 } from '@element-plus/icons-vue'
 import {
   generateMultiple, downloadImage,
-  MAX_REFERENCE_IMAGES, RESOLUTIONS, ASPECT_RATIOS, IMAGE_MODELS
+  MAX_REFERENCE_IMAGES, RESOLUTIONS, ASPECT_RATIOS, IMAGE_MODELS,
+  BASE_URL, getAuthHeaders
 } from '@/api/imageStudio'
 import { onMounted } from 'vue'
 import { useRoute } from 'vue-router'
@@ -275,6 +308,45 @@ const resolution     = ref('1K')
 const generateCount  = ref(4)
 const previewVisible = ref(false)
 const previewIndex   = ref(0)
+
+// 智能优化
+const enableOptimize  = ref(false)  // 不再使用，保留避免报错
+const optimizeVisible = ref(false)
+const optimizedPrompt = ref('')
+const optimizing      = ref(false)
+
+const handleOptimize = async () => {
+  if (!prompt.value.trim()) return
+  optimizing.value = true
+  try {
+    const res = await fetch(`${BASE_URL}/v1/imagen/optimize-prompt`, {
+      method:  'POST',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+      body:    JSON.stringify({
+        prompt:        prompt.value,
+        model:         selectedModel.value,
+        refImageCount: uploadedFiles.value.length,
+      }),
+    })
+    const json = await res.json()
+    if (json.success && json.data?.prompt) {
+      optimizedPrompt.value = json.data.prompt
+      optimizeVisible.value = true
+    } else {
+      ElMessage.error(json.message || '优化失败')
+    }
+  } catch (e) {
+    ElMessage.error('优化请求失败，请稍后重试')
+  } finally {
+    optimizing.value = false
+  }
+}
+
+const applyOptimizedPrompt = () => {
+  prompt.value          = optimizedPrompt.value
+  optimizeVisible.value = false
+  ElMessage.success('提示词已更新')
+}
 
 const promptTags = [
   '办公室合影', '赛博朋克', '水彩插画', '油画质感',
@@ -319,7 +391,11 @@ const appendTag = (tag) => {
 // ── 生成 ─────────────────────────────────────────────────────────────────────
 const handleGenerate = async () => {
   if (!uploadedFiles.value.length && !prompt.value.trim()) return
+  await doGenerate(prompt.value)
+}
 
+// 实际生成逻辑（抽取出来供两个路径共用）
+const doGenerate = async (finalPrompt) => {
   isProcessing.value = true
   doneCount.value    = 0
   lastDescription.value = ''
@@ -328,7 +404,7 @@ const handleGenerate = async () => {
     const settled = await generateMultiple({
       model:       selectedModel.value,
       files:       uploadedFiles.value.map(f => f.raw),  // 空数组时 API 走纯文字生图
-      prompt:      prompt.value,
+      prompt:      finalPrompt,
       aspectRatio: aspectRatio.value,
       resolution:  resolution.value,
       count:       generateCount.value,
@@ -521,10 +597,15 @@ const clearResults = () => {
 
 /* 提示词 */
 .prompt-area { display: flex; flex-direction: column; gap: 8px; }
+.prompt-label-row {
+  display: flex; align-items: center;
+  justify-content: space-between;
+}
 .prompt-label { font-size: 13px; font-weight: 500; color: #374151; }
 .optional { font-size: 11px; color: #94a3b8; font-weight: 400; }
 .prompt-tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .prompt-tag { cursor: pointer; transition: all .2s; }
+.optimize-hint { font-size: 12px; color: #64748b; margin-bottom: 10px; }
 .prompt-tag:hover { background: #0ea5e9; color: #fff; border-color: #0ea5e9; }
 
 /* 参数配置 */

@@ -4,10 +4,10 @@
 
 import { useAuthStore } from '@/store/auth'
 
-const BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api'
+export const BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api'
 
 // 获取通用请求头（token + 用户ID）
-function getAuthHeaders() {
+export function getAuthHeaders() {
   const authStore = useAuthStore()
   const headers = {}
   if (authStore.token) {
