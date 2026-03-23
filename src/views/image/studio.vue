@@ -106,16 +106,24 @@
         <!-- 提示词 -->
         <div class="prompt-area">
           <div class="prompt-label-row">
-            <div class="prompt-label">提示词 <span class="optional">（无参考图时必填）</span></div>
-            <el-button
-              size="small" plain
-              :loading="optimizing"
-              :disabled="!prompt.trim()"
-              @click="handleOptimize"
-            >
-              <el-icon v-if="!optimizing"><MagicStick /></el-icon>
-              {{ optimizing ? '优化中...' : '优化提示词' }}
-            </el-button>
+            <div class="prompt-label">提示词 <span class="optional"></span></div>
+            <div class="prompt-actions">
+              <!-- 历史记录按钮，有历史才显示 -->
+              <el-button
+                v-if="promptHistory.length > 0"
+                size="small" plain
+                @click="historyVisible = true"
+              >历史记录 {{ promptHistory.length }}</el-button>
+              <el-button
+                size="small" plain
+                :loading="optimizing"
+                :disabled="!prompt.trim()"
+                @click="handleOptimize"
+              >
+                <el-icon v-if="!optimizing"><MagicStick /></el-icon>
+                {{ optimizing ? '优化中...' : '优化提示词' }}
+              </el-button>
+            </div>
           </div>
           <el-input
             v-model="prompt" type="textarea" :rows="6" resize="vertical"
@@ -146,7 +154,39 @@
           />
           <template #footer>
             <el-button @click="optimizeVisible = false">取消</el-button>
+            <el-button @click="optimizedPrompt = originalPrompt">还原初始</el-button>
+            <el-button :loading="optimizing" @click="handleReOptimize">重新优化</el-button>
             <el-button type="primary" @click="applyOptimizedPrompt">填入并关闭</el-button>
+          </template>
+        </el-dialog>
+
+        <!-- 历史记录弹窗 -->
+        <el-dialog
+          v-model="historyVisible"
+          title="提示词历史记录"
+          width="520px"
+          destroy-on-close
+        >
+          <div class="history-list">
+            <div
+              v-for="(item, index) in promptHistory"
+              :key="index"
+              class="history-item"
+            >
+              <div class="history-meta">
+                <span class="history-index">第 {{ index + 1 }} 条</span>
+                <span class="history-label" v-if="index === 0">最初</span>
+              </div>
+              <div class="history-content">{{ item }}</div>
+              <div class="history-actions">
+                <el-button size="small" type="primary" plain @click="restoreFromHistory(index)">
+                  还原这条
+                </el-button>
+              </div>
+            </div>
+          </div>
+          <template #footer>
+            <el-button @click="historyVisible = false">关闭</el-button>
           </template>
         </el-dialog>
 
@@ -313,6 +353,9 @@ const previewIndex   = ref(0)
 const enableOptimize  = ref(false)  // 不再使用，保留避免报错
 const optimizeVisible = ref(false)
 const optimizedPrompt = ref('')
+const originalPrompt  = ref('')  // 优化前的原始提示词快照
+const promptHistory   = ref([])  // 最多5条，最旧在前最新在后
+const historyVisible  = ref(false)
 const optimizing      = ref(false)
 
 const handleOptimize = async () => {
@@ -331,6 +374,7 @@ const handleOptimize = async () => {
     const json = await res.json()
     if (json.success && json.data?.prompt) {
       optimizedPrompt.value = json.data.prompt
+      originalPrompt.value  = prompt.value   // 保存原始提示词快照
       optimizeVisible.value = true
     } else {
       ElMessage.error(json.message || '优化失败')
@@ -343,9 +387,52 @@ const handleOptimize = async () => {
 }
 
 const applyOptimizedPrompt = () => {
+  // 把当前提示词推入历史（最多保留5条，超出删最旧的）
+  if (prompt.value.trim()) {
+    promptHistory.value.push(prompt.value)
+    if (promptHistory.value.length > 5) {
+      promptHistory.value.shift()
+    }
+  }
   prompt.value          = optimizedPrompt.value
   optimizeVisible.value = false
   ElMessage.success('提示词已更新')
+}
+
+// 从历史记录还原
+const restoreFromHistory = (index) => {
+  prompt.value     = promptHistory.value[index]
+  // 保留该条之前的历史，该条及之后的清掉
+  promptHistory.value = promptHistory.value.slice(0, index)
+  historyVisible.value = false
+  ElMessage.success('已还原')
+}
+
+// 在弹窗内用当前编辑框内容重新优化
+const handleReOptimize = async () => {
+  if (!optimizedPrompt.value.trim()) return
+  optimizing.value = true
+  try {
+    const res = await fetch(`${BASE_URL}/v1/imagen/optimize-prompt`, {
+      method:  'POST',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+      body:    JSON.stringify({
+        prompt:        optimizedPrompt.value,
+        model:         selectedModel.value,
+        refImageCount: uploadedFiles.value.length,
+      }),
+    })
+    const json = await res.json()
+    if (json.success && json.data?.prompt) {
+      optimizedPrompt.value = json.data.prompt
+    } else {
+      ElMessage.error(json.message || '重新优化失败')
+    }
+  } catch (e) {
+    ElMessage.error('重新优化请求失败，请稍后重试')
+  } finally {
+    optimizing.value = false
+  }
 }
 
 const promptTags = [
@@ -601,12 +688,32 @@ const clearResults = () => {
   display: flex; align-items: center;
   justify-content: space-between;
 }
+.prompt-actions { display: flex; align-items: center; gap: 6px; }
 .prompt-label { font-size: 13px; font-weight: 500; color: #374151; }
 .optional { font-size: 11px; color: #94a3b8; font-weight: 400; }
 .prompt-tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .prompt-tag { cursor: pointer; transition: all .2s; }
 .optimize-hint { font-size: 12px; color: #64748b; margin-bottom: 10px; }
 .prompt-tag:hover { background: #0ea5e9; color: #fff; border-color: #0ea5e9; }
+
+/* 历史记录 */
+.history-list { display: flex; flex-direction: column; gap: 12px; max-height: 400px; overflow-y: auto; }
+.history-item {
+  border: 1px solid #e2e8f0; border-radius: 8px;
+  padding: 12px; display: flex; flex-direction: column; gap: 8px;
+}
+.history-meta { display: flex; align-items: center; gap: 8px; }
+.history-index { font-size: 12px; color: #94a3b8; }
+.history-label {
+  font-size: 11px; padding: 1px 6px; border-radius: 4px;
+  background: #dbeafe; color: #1d4ed8;
+}
+.history-content {
+  font-size: 13px; color: #374151; line-height: 1.6;
+  display: -webkit-box; -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical; overflow: hidden;
+}
+.history-actions { display: flex; justify-content: flex-end; }
 
 /* 参数配置 */
 .config-row { display: flex; gap: 8px; }
