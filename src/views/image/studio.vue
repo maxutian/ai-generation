@@ -231,35 +231,78 @@
         <!-- 生成按钮 -->
         <el-button
           type="primary" class="generate-btn"
-          :loading="isProcessing" :disabled="(!uploadedFiles.length && !prompt.trim()) || isProcessing"
+          :disabled="!uploadedFiles.length && !prompt.trim()"
           @click="handleGenerate"
         >
-          <el-icon v-if="!isProcessing"><MagicStick /></el-icon>
-          {{ isProcessing ? `生成中... (${doneCount}/${generateCount})` : `生成 ${generateCount} 张变体` }}
+          <el-icon><MagicStick /></el-icon>
+          生成 {{ generateCount }} 张变体
         </el-button>
 
         <!-- 提示说明 -->
         <div class="api-note">
           <el-icon><Picture /></el-icon>
-          <span>并发 <strong>{{ generateCount }}</strong> 次调用 · 完成一张立即展示 · 支持纯文字或图文混合</span>
+          <span>点击生成即加入队列 · 完成一张立即展示 · 支持纯文字或图文混合</span>
         </div>
       </div>
 
       <!-- 右侧：结果区 -->
       <div class="result-panel">
+
         <div class="panel-head">
           <span class="panel-title">生成结果</span>
           <div class="panel-head-right">
             <el-tag v-if="results.length" size="small" type="success">{{ results.length }} 张</el-tag>
-            <el-tag v-if="isProcessing" size="small" type="warning" class="generating-tag">
-              <el-icon class="spin"><Loading /></el-icon>
-              生成中 {{ doneCount }}/{{ generateCount }}
-            </el-tag>
+
+            <!-- 队列徽标：有任务时显示，点击弹出任务列表 -->
+            <el-popover
+              v-if="queueStore.hasActive"
+              placement="bottom-end"
+              :width="300"
+              trigger="click"
+            >
+              <template #reference>
+                <el-button size="small" type="warning" plain class="queue-badge-btn">
+                  <el-icon class="spin"><Loading /></el-icon>
+                  {{ queueStore.pendingTasks.reduce((s, t) => s + t.count, 0) + (queueStore.runningTask ? Math.max(0, queueStore.runningTask.count - queueStore.runningTask.doneCount) : 0) }} 张
+                </el-button>
+              </template>
+              <div class="queue-popover-inner">
+                <!-- Running：按剩余图片数展开 -->
+                <div
+                  v-for="i in (queueStore.runningTask ? Math.max(0, queueStore.runningTask.count - queueStore.runningTask.doneCount) : 0)"
+                  :key="`running-${i}`"
+                  class="queue-popover-item"
+                >
+                  <el-icon class="spin qpi-running"><Loading /></el-icon>
+                  <span class="qpi-prompt">{{ queueStore.runningTask.prompt || '（纯图生图）' }}</span>
+                </div>
+                <!-- Pending：按每个任务的图片数展开 -->
+                <template v-for="task in queueStore.pendingTasks" :key="task.id">
+                  <div
+                    v-for="i in task.count" :key="`${task.id}-${i}`"
+                    class="queue-popover-item"
+                  >
+                    <el-icon class="qpi-pending"><Clock /></el-icon>
+                    <span class="qpi-prompt">{{ task.prompt || '（纯图生图）' }}</span>
+                    <el-button
+                      size="small" text type="danger"
+                      @click="queueStore.cancelBatch(task.id)"
+                    >取消{{ CANCEL_BATCH_SIZE > 1 ? `(${CANCEL_BATCH_SIZE}张)` : '' }}</el-button>
+                  </div>
+                </template>
+                <div v-if="queueStore.pendingTasks.length > 1" class="queue-popover-footer">
+                  <el-button
+                    size="small" plain type="danger"
+                    @click="[...queueStore.pendingTasks].forEach(t => queueStore.cancel(t.id))"
+                  >取消全部待处理</el-button>
+                </div>
+              </div>
+            </el-popover>
           </div>
         </div>
 
         <!-- 空状态 -->
-        <div v-if="!results.length && !isProcessing" class="result-empty">
+        <div v-if="!results.length && !isProcessing && !queueStore.pendingTasks.length" class="result-empty">
           <div class="empty-illustration">
             <div class="empty-circle c1"></div>
             <div class="empty-circle c2"></div>
@@ -270,8 +313,8 @@
           <p class="empty-sub">纯文字生图 · 参考图生变体 · 两者混用皆可</p>
         </div>
 
-        <!-- 生成中骨架屏（未完成的槽位） -->
-        <div v-if="isProcessing || results.length" class="result-grid">
+        <!-- 结果网格 -->
+        <div v-if="isProcessing || results.length || queueStore.pendingTasks.length" class="result-grid">
 
           <!-- 已完成的结果卡 -->
           <transition-group name="result-fade">
@@ -297,9 +340,10 @@
             </div>
           </transition-group>
 
-          <!-- 骨架屏：剩余待生成的槽位 -->
+          <!-- Running 卡片：按剩余图片数渲染 -->
           <div
-            v-for="i in pendingCount" :key="`pending-${i}`"
+            v-for="i in (queueStore.runningTask ? Math.max(0, queueStore.runningTask.count - queueStore.runningTask.doneCount) : 0)"
+            :key="`running-${i}`"
             class="result-card result-card--loading"
           >
             <div class="skeleton-img">
@@ -307,9 +351,27 @@
                 <div class="spinner-ring"></div>
                 <el-icon class="spinner-icon"><MagicStick /></el-icon>
               </div>
-              <p class="skeleton-text">Gemini 生成中...</p>
+              <p class="skeleton-text">生成中...</p>
             </div>
           </div>
+
+          <!-- Pending 卡片：按每个任务的图片数渲染，取消按钮仅在首张卡片上显示 -->
+          <template v-for="task in queueStore.pendingTasks" :key="task.id">
+            <div
+              v-for="i in task.count" :key="`${task.id}-${i}`"
+              class="result-card result-card--pending"
+            >
+              <div class="pending-body">
+                <el-icon class="pending-clock"><Clock /></el-icon>
+                <p class="skeleton-text">排队中</p>
+              </div>
+              <div class="pending-cancel">
+                <el-button size="small" type="danger" plain @click="queueStore.cancelBatch(task.id)">
+                  取消{{ CANCEL_BATCH_SIZE > 1 ? `(${CANCEL_BATCH_SIZE}张)` : '' }}
+                </el-button>
+              </div>
+            </div>
+          </template>
         </div>
 
         <!-- 描述文字（如果模型返回了解释） -->
@@ -336,26 +398,30 @@ import { ref, computed } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
   MagicStick, UploadFilled, Download, Delete,
-  Plus, Close, Loading, Picture, ZoomIn
+  Plus, Close, Loading, Picture, ZoomIn,
+  SuccessFilled, CircleCloseFilled, Clock
 } from '@element-plus/icons-vue'
 import {
   generateMultiple, downloadImage,
   MAX_REFERENCE_IMAGES, RESOLUTIONS, ASPECT_RATIOS, IMAGE_MODELS,
   BASE_URL, getAuthHeaders
 } from '@/api/imageStudio'
+import { useGenerateQueueStore, MAX_QUEUE_SIZE, TASK_BATCH_SIZE, CANCEL_BATCH_SIZE } from '@/store/generateQueue'
 import { compressImage } from '@/utils/imageCompress'
 import { useImageTransferStore } from '@/store/imageTransfer'
 import { onMounted, onActivated, onUnmounted, onDeactivated } from 'vue'
 import { useRoute } from 'vue-router'
 
 // ── 状态 ──────────────────────────────────────────────────────────────────────
+const queueStore     = useGenerateQueueStore()
 const selectedModel  = ref('gemini-3.1-flash-image-preview')
 const currentModel   = computed(() => IMAGE_MODELS.find(m => m.id === selectedModel.value))
 const uploadedFiles  = ref([])
-const results        = ref([])          // 已完成的图片
-const isProcessing   = ref(false)
-const doneCount      = ref(0)           // 已完成数量
+const results        = ref([])
 const lastDescription = ref('')
+
+// 派生自队列 store
+const isProcessing = computed(() => !!queueStore.runningTask)
 const prompt         = ref('')
 const aspectRatio    = ref('1:1')
 const resolution     = ref('1K')
@@ -524,10 +590,6 @@ onActivated(() => {
 onDeactivated(() => document.removeEventListener('paste', handlePaste))
 onUnmounted(()   => document.removeEventListener('paste', handlePaste))
 
-// ── 计算属性 ─────────────────────────────────────────────────────────────────
-const pendingCount   = computed(() =>
-  isProcessing.value ? generateCount.value - doneCount.value : 0
-)
 const previewUrlList = ref([])  // 打开预览时快照，避免生成中列表增长导致 index 偏移
 
 // ── 文件处理 ─────────────────────────────────────────────────────────────────
@@ -555,28 +617,23 @@ const appendTag = (tag) => {
 }
 
 // ── 生成 ─────────────────────────────────────────────────────────────────────
-const handleGenerate = async () => {
+const handleGenerate = () => {
   if (!uploadedFiles.value.length && !prompt.value.trim()) return
-  await doGenerate(prompt.value)
-}
 
-// 实际生成逻辑（抽取出来供两个路径共用）
-const doGenerate = async (finalPrompt) => {
-  isProcessing.value = true
-  doneCount.value    = 0
-  lastDescription.value = ''
+  const files = uploadedFiles.value.map(f => f.raw)
+  let enqueuedCount = 0
 
-  try {
-    const settled = await generateMultiple({
+  for (let i = 0; i < generateCount.value; i += TASK_BATCH_SIZE) {
+    const batchCount = Math.min(TASK_BATCH_SIZE, generateCount.value - i)
+    const ok = queueStore.enqueue({
+      prompt:      prompt.value,
       model:       selectedModel.value,
-      files:       uploadedFiles.value.map(f => f.raw),  // 空数组时 API 走纯文字生图
-      prompt:      finalPrompt,
+      files,
       aspectRatio: aspectRatio.value,
       resolution:  resolution.value,
-      count:       generateCount.value,
-      onOneFinished: ({ images, description }, idx) => {
-        doneCount.value++
-        const variantIndex = idx + 1
+      count:       batchCount,
+      onOneFinished: ({ images, description }) => {
+        const variantIndex = results.value.length + 1
         const tagged = images.map(img => ({ ...img, description, variantIndex }))
         results.value.push(...tagged)
         if (description && !lastDescription.value) {
@@ -584,23 +641,16 @@ const doGenerate = async (finalPrompt) => {
         }
       },
     })
-
-    const failCount = settled.filter(r => r.status === 'rejected').length
-    const okCount   = settled.filter(r => r.status === 'fulfilled').length
-
-    if (okCount > 0) {
-      ElMessage.success(`生成完成！共 ${results.value.length} 张`)
+    if (ok) {
+      enqueuedCount += batchCount
+    } else {
+      if (enqueuedCount > 0) {
+        ElMessage.warning(`队列已满，已加入 ${enqueuedCount} 张，剩余 ${generateCount.value - enqueuedCount} 张未能入队`)
+      } else {
+        ElMessage.warning(`队列已满，最多排 ${MAX_QUEUE_SIZE} 个待处理任务`)
+      }
+      break
     }
-    if (failCount > 0) {
-      ElMessage.warning(`${failCount} 次生成失败，请检查 API 配置或稍后重试`)
-      settled
-        .filter(r => r.status === 'rejected')
-        .forEach(r => console.error('[Gemini]', r.reason))
-    }
-  } catch (err) {
-    ElMessage.error(err.message || '生成失败，请检查 API Key 配置')
-  } finally {
-    isProcessing.value = false
   }
 }
 
@@ -672,6 +722,11 @@ const clearResults = () => {
   padding: 20px; display: flex; flex-direction: column; gap: 16px;
   box-shadow: 0 2px 12px rgba(0,0,0,.06);
   overflow-y: auto;
+}
+
+/* 队列徽标按钮 */
+.queue-badge-btn {
+  display: flex; align-items: center; gap: 5px;
 }
 
 .panel-head {
@@ -912,6 +967,46 @@ const clearResults = () => {
 .spinner-icon { font-size: 24px; color: #0ea5e9; position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); }
 .skeleton-text { font-size: 12px; color: #94a3b8; margin: 0; }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* Pending 卡片 */
+.result-card--pending {
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  min-height: 200px; gap: 12px;
+  background: #f1f5f9;
+  border: 1px dashed #cbd5e1;
+  position: relative; overflow: hidden;
+}
+.pending-body {
+  display: flex; flex-direction: column;
+  align-items: center; gap: 8px;
+}
+.pending-clock {
+  font-size: 28px; color: #cbd5e1;
+}
+.pending-cancel {
+  opacity: 0; transition: opacity .2s;
+}
+.result-card--pending:hover .pending-cancel { opacity: 1; }
+.result-card--pending:hover .pending-clock  { color: #94a3b8; }
+
+/* Popover 内容 */
+.queue-popover-inner { display: flex; flex-direction: column; gap: 2px; }
+.queue-popover-item {
+  display: flex; align-items: center; gap: 8px;
+  padding: 7px 4px; border-bottom: 1px solid #f1f5f9;
+}
+.queue-popover-item:last-of-type { border-bottom: none; }
+.qpi-running { color: #f59e0b; font-size: 14px; flex-shrink: 0; }
+.qpi-pending { color: #cbd5e1; font-size: 14px; flex-shrink: 0; }
+.qpi-prompt {
+  flex: 1; font-size: 12px; color: #475569;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.queue-popover-footer {
+  padding-top: 8px; display: flex; justify-content: flex-end;
+  border-top: 1px solid #f1f5f9; margin-top: 4px;
+}
 
 /* 生成描述 */
 .generation-desc {
