@@ -17,11 +17,16 @@ const SIZE_THRESHOLD = 1 * 1024 * 1024  // 1 MB
 export async function compressImage(file) {
   if (file.size <= SIZE_THRESHOLD) return file
 
-  const bitmap = await createImageBitmap(file)
-  const { width, height } = bitmap
+  let bitmap
+  try {
+    bitmap = await createImageBitmap(file)
+  } catch {
+    // 文件无法解码（损坏或格式不支持），返回原文件
+    return file
+  }
 
-  // 计算缩放比
-  const scale = Math.min(1, MAX_DIMENSION / Math.max(width, height))
+  const { width, height } = bitmap
+  const scale   = Math.min(1, MAX_DIMENSION / Math.max(width, height))
   const targetW = Math.round(width  * scale)
   const targetH = Math.round(height * scale)
 
@@ -33,7 +38,10 @@ export async function compressImage(file) {
 
   return new Promise((resolve) => {
     canvas.toBlob(
-      (blob) => resolve(new File([blob], file.name, { type: 'image/jpeg' })),
+      (blob) => {
+        // toBlob 极少数情况下返回 null（内存不足等），回退到原文件
+        resolve(blob ? new File([blob], file.name, { type: 'image/jpeg' }) : file)
+      },
       'image/jpeg',
       JPEG_QUALITY,
     )

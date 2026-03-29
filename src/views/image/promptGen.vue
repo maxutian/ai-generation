@@ -198,11 +198,13 @@ import {
 } from '@element-plus/icons-vue'
 import { generatePromptFromImage } from '@/api/promptGen'
 import { compressImage } from '@/utils/imageCompress'
+import { useImageTransferStore } from '@/store/imageTransfer'
 import { listPresets } from '@/api/promptPreset'
 
 defineOptions({ name: 'PromptGen' })
 
-const router = useRouter()
+const router        = useRouter()
+const transferStore = useImageTransferStore()
 
 // ── 状态 ──────────────────────────────────────────────────────────────────────
 const uploadedFile    = ref(null)
@@ -289,11 +291,11 @@ const appendTag = (tag) => {
 }
 
 const goToStudio = () => {
-  const url = router.resolve({
-    path:  '/image/studio',
-    query: { prompt: result.value?.prompt || '' },
-  }).href
-  window.open(url, '_blank')
+  transferStore.set({
+    prompt: result.value?.prompt || '',
+    file:   uploadedFile.value,   // 携带参考图（含 raw / preview）
+  })
+  router.push('/image/studio')
 }
 
 onMounted(() => loadPresets())

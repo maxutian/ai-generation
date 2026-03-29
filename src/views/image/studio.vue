@@ -332,7 +332,8 @@ import {
   BASE_URL, getAuthHeaders
 } from '@/api/imageStudio'
 import { compressImage } from '@/utils/imageCompress'
-import { onMounted } from 'vue'
+import { useImageTransferStore } from '@/store/imageTransfer'
+import { onMounted, onActivated } from 'vue'
 import { useRoute } from 'vue-router'
 
 // ── 状态 ──────────────────────────────────────────────────────────────────────
@@ -440,11 +441,27 @@ const promptTags = [
   '办公室合影', '赛博朋克', '水彩插画', '油画质感',
   '极简主义', '日系动漫', '写实摄影', '黑白胶片', '梦幻星空'
 ]
-const route = useRoute()
+const route         = useRoute()
+const transferStore = useImageTransferStore()
+
+function applyTransfer() {
+  const transfer = transferStore.consume()
+  if (transfer.prompt) prompt.value = transfer.prompt
+  if (transfer.file)   uploadedFiles.value.push({ ...transfer.file, uid: Date.now() })
+}
+
+// 首次挂载
 onMounted(() => {
-  if (route.query.prompt) {
+  applyTransfer()
+  // 兼容旧的 query 参数方式
+  if (!prompt.value && route.query.prompt) {
     prompt.value = route.query.prompt
   }
+})
+
+// keep-alive 缓存激活时（从 promptGen 跳回已缓存的 studio）
+onActivated(() => {
+  applyTransfer()
 })
 
 // ── 计算属性 ─────────────────────────────────────────────────────────────────
