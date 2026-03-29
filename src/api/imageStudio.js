@@ -139,17 +139,37 @@ export async function generateWithReferenceImages({
 }
 
 /**
- * 并发生成 count 张，每完成一张立即触发回调（流式展示效果）
- * 与原版 generateMultiple 接口完全兼容
+ * 限并发地生成 count 张，每完成一张立即触发回调（流式展示效果）。
+ * 最多同时跑 MAX_CONCURRENT 个请求，避免触发 API rate limit。
  */
+const MAX_CONCURRENT = 2
+
 export async function generateMultiple({
   model, files, prompt, aspectRatio, resolution, count = 1, onOneFinished,
 } = {}) {
-  const tasks = Array.from({ length: count }, (_, i) =>
-    generateWithReferenceImages({ model, files, prompt, aspectRatio, resolution })
-      .then(result => { onOneFinished?.(result, i); return result })
+  const results  = []
+  const queue    = Array.from({ length: count }, (_, i) => i)
+  let   finished = 0
+
+  async function runNext() {
+    if (!queue.length) return
+    const i = queue.shift()
+    const settled = await generateWithReferenceImages({ model, files, prompt, aspectRatio, resolution })
+      .then(result => {
+        onOneFinished?.(result, finished++)
+        return { status: 'fulfilled', value: result }
+      })
+      .catch(reason => ({ status: 'rejected', reason }))
+    results.push(settled)
+    await runNext()
+  }
+
+  // 启动最多 MAX_CONCURRENT 个并发 worker
+  await Promise.all(
+    Array.from({ length: Math.min(MAX_CONCURRENT, count) }, runNext)
   )
-  return Promise.allSettled(tasks)
+
+  return results
 }
 
 /**

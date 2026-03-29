@@ -190,6 +190,18 @@
           </template>
         </el-dialog>
 
+        <!-- 平台快捷比例 -->
+        <div class="platform-presets">
+          <span class="preset-label">平台快选</span>
+          <div class="preset-btns">
+            <el-button
+              v-for="p in PLATFORM_PRESETS" :key="p.label" size="small"
+              :type="aspectRatio === p.ratio ? 'primary' : ''"
+              plain @click="aspectRatio = p.ratio"
+            >{{ p.label }}</el-button>
+          </div>
+        </div>
+
         <!-- 参数配置 -->
         <div class="config-row">
           <!-- 宽高比：所有模型都支持 -->
@@ -356,7 +368,9 @@ const enableOptimize  = ref(false)  // 不再使用，保留避免报错
 const optimizeVisible = ref(false)
 const optimizedPrompt = ref('')
 const originalPrompt  = ref('')  // 优化前的原始提示词快照
-const promptHistory   = ref([])  // 最多5条，最旧在前最新在后
+const PROMPT_HISTORY_KEY = 'studio_prompt_history'
+const PROMPT_HISTORY_MAX = 20
+const promptHistory = ref(JSON.parse(localStorage.getItem(PROMPT_HISTORY_KEY) || '[]'))
 const historyVisible  = ref(false)
 const optimizing      = ref(false)
 
@@ -388,13 +402,17 @@ const handleOptimize = async () => {
   }
 }
 
+const savePromptHistory = () => {
+  localStorage.setItem(PROMPT_HISTORY_KEY, JSON.stringify(promptHistory.value))
+}
+
 const applyOptimizedPrompt = () => {
-  // 把当前提示词推入历史（最多保留5条，超出删最旧的）
   if (prompt.value.trim()) {
     promptHistory.value.push(prompt.value)
-    if (promptHistory.value.length > 5) {
+    if (promptHistory.value.length > PROMPT_HISTORY_MAX) {
       promptHistory.value.shift()
     }
+    savePromptHistory()
   }
   prompt.value          = optimizedPrompt.value
   optimizeVisible.value = false
@@ -403,9 +421,9 @@ const applyOptimizedPrompt = () => {
 
 // 从历史记录还原
 const restoreFromHistory = (index) => {
-  prompt.value     = promptHistory.value[index]
-  // 保留该条之前的历史，该条及之后的清掉
+  prompt.value        = promptHistory.value[index]
   promptHistory.value = promptHistory.value.slice(0, index)
+  savePromptHistory()
   historyVisible.value = false
   ElMessage.success('已还原')
 }
@@ -437,9 +455,16 @@ const handleReOptimize = async () => {
   }
 }
 
+const PLATFORM_PRESETS = [
+  { label: '淘宝/天猫', ratio: '1:1'  },
+  { label: '小红书',    ratio: '3:4'  },
+  { label: '抖音封面',  ratio: '9:16' },
+  { label: 'PC Banner', ratio: '16:9' },
+]
+
 const promptTags = [
-  '办公室合影', '赛博朋克', '水彩插画', '油画质感',
-  '极简主义', '日系动漫', '写实摄影', '黑白胶片', '梦幻星空'
+  '纯白背景', '生活方式场景', '产品特写', '模特穿搭',
+  '节日促销氛围', '简洁极简', '高级质感', '户外场景', '俯拍平铺'
 ]
 const route         = useRoute()
 const transferStore = useImageTransferStore()
@@ -468,7 +493,7 @@ onActivated(() => {
 const pendingCount   = computed(() =>
   isProcessing.value ? generateCount.value - doneCount.value : 0
 )
-const previewUrlList = computed(() => results.value.map(img => img.url))
+const previewUrlList = ref([])  // 打开预览时快照，避免生成中列表增长导致 index 偏移
 
 // ── 文件处理 ─────────────────────────────────────────────────────────────────
 const handleFileChange = async (file) => {
@@ -546,6 +571,7 @@ const doGenerate = async (finalPrompt) => {
 
 // ── 结果操作 ─────────────────────────────────────────────────────────────────
 const openPreview = (img) => {
+  previewUrlList.value = results.value.map(r => r.url)
   previewIndex.value   = results.value.findIndex(r => r.id === img.id)
   previewVisible.value = true
 }
@@ -735,6 +761,10 @@ const clearResults = () => {
 .history-actions { display: flex; justify-content: flex-end; }
 
 /* 参数配置 */
+.platform-presets { display: flex; flex-direction: column; gap: 6px; }
+.preset-label { font-size: 11px; color: #64748b; }
+.preset-btns  { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.preset-btns .el-button { width: 100%; margin: 0; }
 .config-row { display: flex; gap: 8px; }
 .config-item { flex: 1; display: flex; flex-direction: column; gap: 4px; }
 .config-item label { font-size: 11px; color: #64748b; }
