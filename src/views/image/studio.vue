@@ -331,6 +331,7 @@ import {
   MAX_REFERENCE_IMAGES, RESOLUTIONS, ASPECT_RATIOS, IMAGE_MODELS,
   BASE_URL, getAuthHeaders
 } from '@/api/imageStudio'
+import { compressImage } from '@/utils/imageCompress'
 import { onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 
@@ -453,16 +454,17 @@ const pendingCount   = computed(() =>
 const previewUrlList = computed(() => results.value.map(img => img.url))
 
 // ── 文件处理 ─────────────────────────────────────────────────────────────────
-const handleFileChange = (file) => {
+const handleFileChange = async (file) => {
   if (uploadedFiles.value.length >= MAX_REFERENCE_IMAGES) {
     ElMessage.warning(`最多上传 ${MAX_REFERENCE_IMAGES} 张参考图`)
     return
   }
+  const raw = await compressImage(file.raw)
   uploadedFiles.value.push({
     uid:     file.uid,
     name:    file.name,
-    raw:     file.raw,
-    preview: URL.createObjectURL(file.raw),
+    raw,
+    preview: URL.createObjectURL(raw),
   })
 }
 

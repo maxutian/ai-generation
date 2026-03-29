@@ -197,6 +197,7 @@ import {
   Opportunity, CopyDocument, Setting, InfoFilled
 } from '@element-plus/icons-vue'
 import { generatePromptFromImage } from '@/api/promptGen'
+import { compressImage } from '@/utils/imageCompress'
 import { listPresets } from '@/api/promptPreset'
 
 defineOptions({ name: 'PromptGen' })
@@ -233,11 +234,12 @@ const handleSearch = (keyword) => {
 }
 
 // ── 文件处理 ─────────────────────────────────────────────────────────────────
-const handleFileChange = (file) => {
+const handleFileChange = async (file) => {
+  const raw = await compressImage(file.raw)
   uploadedFile.value = {
-    raw:     file.raw,
+    raw,
     name:    file.name,
-    preview: URL.createObjectURL(file.raw),
+    preview: URL.createObjectURL(raw),
   }
   result.value = null
 }
