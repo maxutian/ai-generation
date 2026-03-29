@@ -2,26 +2,42 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 
 /**
- * 用于 promptGen → studio 的页面间图片 + 提示词传递。
+ * 页面间图片生成参数传递（promptGen → studio，history → studio）。
+ *
  * 使用方：
- *   - promptGen 在跳转前调用 set()
- *   - studio 在 onMounted 调用 consume()，取完即清空
+ *   - 来源页在跳转前调用 set()
+ *   - studio 在 onMounted / onActivated 调用 consume()，取完即清空
  */
 export const useImageTransferStore = defineStore('imageTransfer', () => {
-  const file   = ref(null)   // { raw: File, name: string, preview: string }
-  const prompt = ref('')
+  const files       = ref([])   // [{ raw: File, name: string, preview: string }]
+  const prompt      = ref('')
+  const model       = ref('')
+  const aspectRatio = ref('')
+  const resolution  = ref('')
 
   function set(payload) {
-    file.value   = payload.file
-    prompt.value = payload.prompt
+    files.value       = payload.files       ?? []
+    prompt.value      = payload.prompt      ?? ''
+    model.value       = payload.model       ?? ''
+    aspectRatio.value = payload.aspectRatio ?? ''
+    resolution.value  = payload.resolution  ?? ''
   }
 
   function consume() {
-    const data = { file: file.value, prompt: prompt.value }
-    file.value   = null
-    prompt.value = ''
+    const data = {
+      files:       files.value,
+      prompt:      prompt.value,
+      model:       model.value,
+      aspectRatio: aspectRatio.value,
+      resolution:  resolution.value,
+    }
+    files.value       = []
+    prompt.value      = ''
+    model.value       = ''
+    aspectRatio.value = ''
+    resolution.value  = ''
     return data
   }
 
-  return { file, prompt, set, consume }
+  return { files, prompt, model, aspectRatio, resolution, set, consume }
 })

@@ -345,7 +345,7 @@ import {
 } from '@/api/imageStudio'
 import { compressImage } from '@/utils/imageCompress'
 import { useImageTransferStore } from '@/store/imageTransfer'
-import { onMounted, onActivated } from 'vue'
+import { onMounted, onActivated, onUnmounted, onDeactivated } from 'vue'
 import { useRoute } from 'vue-router'
 
 // ── 状态 ──────────────────────────────────────────────────────────────────────
@@ -471,23 +471,58 @@ const transferStore = useImageTransferStore()
 
 function applyTransfer() {
   const transfer = transferStore.consume()
-  if (transfer.prompt) prompt.value = transfer.prompt
-  if (transfer.file)   uploadedFiles.value.push({ ...transfer.file, uid: Date.now() })
+  if (!transfer.prompt && !transfer.files?.length) return
+  if (transfer.prompt)      prompt.value       = transfer.prompt
+  if (transfer.model)       selectedModel.value = transfer.model
+  if (transfer.aspectRatio) aspectRatio.value   = transfer.aspectRatio
+  if (transfer.resolution)  resolution.value    = transfer.resolution
+  if (transfer.files?.length) {
+    transfer.files.forEach((f, i) => {
+      uploadedFiles.value.push({ ...f, uid: Date.now() + i })
+    })
+  }
+}
+
+// ── 粘贴上传 ─────────────────────────────────────────────────────────────────
+const handlePaste = async (e) => {
+  const items = Array.from(e.clipboardData?.items || [])
+  const imageItems = items.filter(item => item.type.startsWith('image/'))
+  if (!imageItems.length) return
+
+  for (const item of imageItems) {
+    if (uploadedFiles.value.length >= MAX_REFERENCE_IMAGES) {
+      ElMessage.warning(`最多上传 ${MAX_REFERENCE_IMAGES} 张参考图`)
+      break
+    }
+    const file = item.getAsFile()
+    if (!file) continue
+    const raw = await compressImage(file)
+    uploadedFiles.value.push({
+      uid:     Date.now() + Math.random(),
+      name:    `pasted-${Date.now()}.${raw.type.split('/')[1] || 'png'}`,
+      raw,
+      preview: URL.createObjectURL(raw),
+    })
+  }
 }
 
 // 首次挂载
 onMounted(() => {
   applyTransfer()
-  // 兼容旧的 query 参数方式
   if (!prompt.value && route.query.prompt) {
     prompt.value = route.query.prompt
   }
+  document.addEventListener('paste', handlePaste)
 })
 
-// keep-alive 缓存激活时（从 promptGen 跳回已缓存的 studio）
+// keep-alive 缓存激活时
 onActivated(() => {
   applyTransfer()
+  document.addEventListener('paste', handlePaste)
 })
+
+onDeactivated(() => document.removeEventListener('paste', handlePaste))
+onUnmounted(()   => document.removeEventListener('paste', handlePaste))
 
 // ── 计算属性 ─────────────────────────────────────────────────────────────────
 const pendingCount   = computed(() =>

@@ -79,6 +79,11 @@
               <el-tag size="small" type="success" v-if="record.aspectRatio">{{ record.aspectRatio }}</el-tag>
               <el-tag size="small" type="warning" v-if="record.resolution">{{ record.resolution }}</el-tag>
             </div>
+            <el-button
+              size="small" type="primary" plain
+              :loading="sendingId === record.id"
+              @click="sendToStudio(record)"
+            >填入工作台</el-button>
           </div>
 
           <!-- 提示词 -->
@@ -158,11 +163,18 @@ defineOptions({ name: 'ImageHistory' })
 import { ref, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Clock, ArrowRight, ZoomIn, ChatLineRound, Refresh } from '@element-plus/icons-vue'
+import { useRouter } from 'vue-router'
 import { getImageHistory } from '@/api/imageHistory'
 import { IMAGE_MODELS } from '@/api/imageStudio'
+import { useImageTransferStore } from '@/store/imageTransfer'
+import { compressImage } from '@/utils/imageCompress'
+
+const router        = useRouter()
+const transferStore = useImageTransferStore()
 
 // ── 状态 ──────────────────────────────────────────────────────────────────────
 const list           = ref([])
+const sendingId      = ref(null)   // 正在处理的记录 id，用于按钮 loading
 const total          = ref(0)
 const page           = ref(1)
 const pageSize       = ref(10)
@@ -214,6 +226,37 @@ const openPreview = (urls, index) => {
   previewUrls.value    = urls
   previewIndex.value   = index
   previewVisible.value = true
+}
+
+// ── 填入工作台 ────────────────────────────────────────────────────────────────
+const sendToStudio = async (record) => {
+  sendingId.value = record.id
+  let files = []
+  try {
+    files = await Promise.all(
+      (record.refImages || []).map(async (url, i) => {
+        const res  = await fetch(url)
+        const blob = await res.blob()
+        const ext  = blob.type.split('/')[1] || 'jpg'
+        const raw  = await compressImage(new File([blob], `ref-${i}.${ext}`, { type: blob.type }))
+        return { raw, name: raw.name, preview: URL.createObjectURL(raw) }
+      })
+    )
+  } catch {
+    // 跨域或网络问题，降级：不带参考图，其余参数正常填入
+    if (record.refImages?.length) {
+      ElMessage.warning('参考图无法加载，已跳过，其余参数已填入工作台')
+    }
+  }
+  transferStore.set({
+    prompt:      record.prompt      || '',
+    model:       record.model       || '',
+    aspectRatio: record.aspectRatio || '',
+    resolution:  record.resolution  || '',
+    files,
+  })
+  router.push('/image/studio')
+  sendingId.value = null
 }
 
 // ── 格式化时间 ────────────────────────────────────────────────────────────────

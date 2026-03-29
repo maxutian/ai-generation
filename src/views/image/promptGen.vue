@@ -189,7 +189,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
@@ -293,12 +293,32 @@ const appendTag = (tag) => {
 const goToStudio = () => {
   transferStore.set({
     prompt: result.value?.prompt || '',
-    file:   uploadedFile.value,   // 携带参考图（含 raw / preview）
+    files:  uploadedFile.value ? [uploadedFile.value] : [],
   })
   router.push('/image/studio')
 }
 
-onMounted(() => loadPresets())
+const handlePaste = async (e) => {
+  const items = Array.from(e.clipboardData?.items || [])
+  const imageItem = items.find(item => item.type.startsWith('image/'))
+  if (!imageItem) return
+  const file = imageItem.getAsFile()
+  if (!file) return
+  const raw = await compressImage(file)
+  if (uploadedFile.value?.preview) URL.revokeObjectURL(uploadedFile.value.preview)
+  uploadedFile.value = {
+    raw,
+    name:    `pasted-${Date.now()}.${raw.type.split('/')[1] || 'png'}`,
+    preview: URL.createObjectURL(raw),
+  }
+  result.value = null
+}
+
+onMounted(() => {
+  loadPresets()
+  document.addEventListener('paste', handlePaste)
+})
+onUnmounted(() => document.removeEventListener('paste', handlePaste))
 </script>
 
 <style scoped>
