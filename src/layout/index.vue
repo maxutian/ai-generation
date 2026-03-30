@@ -80,6 +80,14 @@
         </div>
 
         <div class="header-right">
+          <!-- 积分余额 -->
+          <el-tooltip content="我的积分">
+            <div class="credit-badge" @click="router.push('/credit/balance')">
+              <el-icon><Coin /></el-icon>
+              <span>{{ authStore.credits }}</span>
+            </div>
+          </el-tooltip>
+
           <!-- 全屏 -->
           <el-tooltip content="全屏">
             <el-icon class="header-icon" @click="toggleFullScreen"><FullScreen /></el-icon>
@@ -305,9 +313,26 @@ const handleCommand = async (cmd) => {
   font-weight: 500;
 }
 
+.credit-badge {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  padding: 4px 10px;
+  border-radius: 20px;
+  background: #fef3c7;
+  color: #d97706;
+  font-size: 13px;
+  font-weight: 600;
+  transition: background 0.2s;
+}
+.credit-badge:hover {
+  background: #fde68a;
+}
+
 .main-content {
   background: #f8fafc;
-  overflow: hidden;
+  overflow-y: auto;
   padding: 0;
   height: 100%;
 }

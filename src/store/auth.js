@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { login, logout, getUserInfo } from '@/api/auth'
 import { getUserMenu } from '@/api/menu'
+import { getBalance } from '@/api/credits'
 import router from '@/router'
 
 // 所有页面组件的映射表，供动态 addRoute 使用
@@ -18,6 +19,8 @@ const componentMap = {
   'prompt/history':     () => import('@/views/prompt/history.vue'),
   'prompt/preset':      () => import('@/views/prompt/preset.vue'),
   'system/menu':        () => import('@/views/system/menu.vue'),
+  'credit/balance':     () => import('@/views/credit/balance.vue'),
+  'credit/admin':       () => import('@/views/credit/admin.vue'),
 }
 
 /** 从菜单树里取第一个叶子节点的 path */
@@ -54,6 +57,7 @@ export const useAuthStore = defineStore('auth', {
     menus:    [],      // 后端返回的菜单树，侧边栏渲染用
     routes:   [],      // 后端返回的路由列表，addRoute 用
     homePath: '',      // 当前用户首页路径（第一个有权限的叶子菜单）
+    credits:  0,       // 积分余额
   }),
 
   getters: {
@@ -85,10 +89,18 @@ export const useAuthStore = defineStore('auth', {
       this.menus  = menus
       this.routes = routes
 
-      // 3. 取第一个叶子菜单路径作为首页
+      // 3. 获取积分余额
+      try {
+        const creditRes = await getBalance()
+        this.credits = creditRes.data?.balance ?? 0
+      } catch (e) {
+        this.credits = 0
+      }
+
+      // 4. 取第一个叶子菜单路径作为首页
       this.homePath = getFirstLeafPath(menus) || '/404'
 
-      // 4. 动态注册路由
+      // 5. 动态注册路由
       const children = routes
         .filter(route => componentMap[route.component])
         .map(route => ({
@@ -106,14 +118,14 @@ export const useAuthStore = defineStore('auth', {
         })
       }
 
-      // 5. 通配符在所有动态路由注册完后再加
+      // 6. 通配符在所有动态路由注册完后再加
       router.addRoute({
         path:     '/:pathMatch(.*)*',
         redirect: '/404',
         meta:     { hidden: true },
       })
 
-      // 6. 初始化固定首页标签（动态，用该用户实际有权限的第一个菜单）
+      // 7. 初始化固定首页标签（动态，用该用户实际有权限的第一个菜单）
       const homeMenu  = findFirstLeafMenu(menus)
       const homeRoute = routes.find(r => r.path === this.homePath)
       const { useTabsStore } = await import('@/store/tabs')
@@ -134,8 +146,19 @@ export const useAuthStore = defineStore('auth', {
         this.menus    = []
         this.routes   = []
         this.homePath = ''
+        this.credits  = 0
         localStorage.removeItem('admin_token')
         location.href = '/login'
+      }
+    },
+
+    // 刷新积分余额
+    async refreshCredits() {
+      try {
+        const res = await getBalance()
+        this.credits = res.data?.balance ?? 0
+      } catch (e) {
+        // ignore
       }
     },
 
@@ -147,6 +170,7 @@ export const useAuthStore = defineStore('auth', {
       this.menus    = []
       this.routes   = []
       this.homePath = ''
+      this.credits  = 0
       localStorage.removeItem('admin_token')
     },
   },

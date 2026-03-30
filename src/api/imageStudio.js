@@ -169,6 +169,11 @@ export async function generateMultiple({
     Array.from({ length: Math.min(MAX_CONCURRENT, count) }, runNext)
   )
 
+  // 全部失败时向上抛出第一个错误（如积分不足），让调用方能感知
+  if (results.length > 0 && results.every(r => r.status === 'rejected')) {
+    throw results[0].reason
+  }
+
   return results
 }
 

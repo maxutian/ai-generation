@@ -1,6 +1,8 @@
 import { defineStore } from 'pinia'
 import { ref, computed, markRaw, nextTick } from 'vue'
+import { ElMessage } from 'element-plus'
 import { generateMultiple } from '@/api/imageStudio'
+import { useAuthStore } from '@/store/auth'
 
 // ── 开发者可调参数 ────────────────────────────────────────────────────────────
 export const MAX_QUEUE_SIZE   = 10  // 最多允许排队的 pending 任务数
@@ -98,10 +100,12 @@ export const useGenerateQueueStore = defineStore('generateQueue', () => {
         },
       })
       next.status = 'done'
-    } catch {
+    } catch (err) {
       next.status = 'failed'
+      ElMessage.error(err.message || '生成失败，请稍后重试')
     }
 
+    useAuthStore().refreshCredits()
     _processNext()   // 继续处理下一个
   }
 

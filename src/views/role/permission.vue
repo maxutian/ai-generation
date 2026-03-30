@@ -122,7 +122,7 @@
 
 <script setup>
 defineOptions({ name: 'Permission' })
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onActivated } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Setting } from '@element-plus/icons-vue'
 import { getRoleList } from '@/api/role'
@@ -249,6 +249,7 @@ const savePerms = async () => {
 }
 
 onMounted(() => { loadRoles(); loadMenuTree() })
+onActivated(() => { loadMenuTree() })
 </script>
 
 <style scoped>
