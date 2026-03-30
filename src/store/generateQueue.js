@@ -4,7 +4,7 @@ import { generateMultiple } from '@/api/imageStudio'
 
 // ── 开发者可调参数 ────────────────────────────────────────────────────────────
 export const MAX_QUEUE_SIZE   = 10  // 最多允许排队的 pending 任务数
-export const TASK_BATCH_SIZE  = 1   // 每个队列任务生成的图片数（1=逐张排队，可精确取消；>1=批量执行，吞吐更高）
+export const TASK_BATCH_SIZE  = 4   // 每个队列任务生成的图片数（1=逐张排队，可精确取消；>1=批量执行，吞吐更高）
 export const CANCEL_BATCH_SIZE = 1  // 每次点击取消按钮撤销的任务数（=TASK_BATCH_SIZE 时与批次对齐）
 
 export const useGenerateQueueStore = defineStore('generateQueue', () => {
