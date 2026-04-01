@@ -34,3 +34,11 @@ export function adminGetAllBalances() {
 export function adminUpdatePriceConfig(id, data) {
   return request({ url: `/v1/credit/admin/price-config/${id}`, method: 'put', data })
 }
+
+export function adminGetAbnormalOperations() {
+  return request({ url: '/v1/credit/admin/operations/abnormal', method: 'get' })
+}
+
+export function adminManualRefund(id) {
+  return request({ url: `/v1/credit/admin/operations/${id}/refund`, method: 'post' })
+}

@@ -71,6 +71,65 @@
       </el-col>
     </el-row>
 
+    <!-- 退款异常记录 -->
+    <el-card style="margin-top: 20px;">
+      <template #header>
+        <div class="card-header">
+          <span style="font-weight:600;">
+            退款异常记录
+            <el-badge v-if="abnormalList.length" :value="abnormalList.length" type="danger" style="margin-left:6px;" />
+          </span>
+          <el-button size="small" @click="loadAbnormal">刷新</el-button>
+        </div>
+      </template>
+      <el-empty v-if="!abnormalLoading && abnormalList.length === 0" description="暂无异常记录" :image-size="60" />
+      <el-table v-else :data="abnormalList" v-loading="abnormalLoading" stripe>
+        <el-table-column prop="id" label="OperationID" width="110" align="center" />
+        <el-table-column label="用户" width="140">
+          <template #default="{ row }">
+            {{ userMap[row.userId]?.username || row.userId }}
+            <span v-if="userMap[row.userId]?.nickname" style="color:#999; font-size:12px;">
+              ({{ userMap[row.userId].nickname }})
+            </span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="amount" label="应退积分" width="90" align="center">
+          <template #default="{ row }">
+            <el-tag type="warning">{{ row.amount }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="状态" width="130" align="center">
+          <template #default="{ row }">
+            <el-tag :type="row.status === 'REFUND_FAILED' ? 'danger' : 'warning'">
+              {{ row.status === 'REFUND_FAILED' ? '超限/需人工' : '待重试' }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="retryCount" label="已重试" width="80" align="center" />
+        <el-table-column prop="description" label="原始操作" min-width="160" show-overflow-tooltip />
+        <el-table-column prop="lastRefundError" label="最后错误" min-width="180" show-overflow-tooltip>
+          <template #default="{ row }">
+            <span style="color:#f56c6c; font-size:12px;">{{ row.lastRefundError || '-' }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="createdAt" label="发生时间" width="155">
+          <template #default="{ row }">{{ formatTime(row.createdAt) }}</template>
+        </el-table-column>
+        <el-table-column label="操作" width="100" align="center" fixed="right">
+          <template #default="{ row }">
+            <el-button
+              type="primary"
+              size="small"
+              :loading="refundingId === row.id"
+              @click="manualRefund(row)"
+            >
+              手动退款
+            </el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+    </el-card>
+
     <!-- 充值弹窗 -->
     <el-dialog v-model="rechargeVisible" title="充值积分" width="400px">
       <el-form :model="rechargeForm" label-width="80px">
@@ -106,7 +165,7 @@
 defineOptions({ name: 'CreditAdmin' })
 import { ref, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
-import { adminGetAllBalances, adminRecharge, getPriceConfig, adminUpdatePriceConfig } from '@/api/credits'
+import { adminGetAllBalances, adminRecharge, getPriceConfig, adminUpdatePriceConfig, adminGetAbnormalOperations, adminManualRefund } from '@/api/credits'
 import { getUserList } from '@/api/user'
 
 const balanceList    = ref([])
@@ -191,9 +250,50 @@ async function savePriceConfig(row) {
   }
 }
 
+// ── 退款异常 ──────────────────────────────────────────────────────────────────
+
+const abnormalList    = ref([])
+const abnormalLoading = ref(false)
+const refundingId     = ref(null)
+
+async function loadAbnormal() {
+  abnormalLoading.value = true
+  try {
+    const res = await adminGetAbnormalOperations()
+    abnormalList.value = res.data || []
+  } finally {
+    abnormalLoading.value = false
+  }
+}
+
+async function manualRefund(row) {
+  refundingId.value = row.id
+  try {
+    const res = await adminManualRefund(row.id)
+    const status = res.data?.status
+    if (status === 'REFUNDED') {
+      ElMessage.success(`退款成功，已退还 ${row.amount} 积分`)
+    } else {
+      ElMessage.warning('退款执行失败，已重置为待重试，稍后定时任务会再次尝试')
+    }
+    loadAbnormal()
+    loadBalances()
+  } catch (e) {
+    ElMessage.error(e.message || '操作失败')
+  } finally {
+    refundingId.value = null
+  }
+}
+
+function formatTime(iso) {
+  if (!iso) return '-'
+  return iso.replace('T', ' ').slice(0, 19)
+}
+
 onMounted(() => {
   loadBalances()
   loadPriceConfig()
+  loadAbnormal()
 })
 </script>
 

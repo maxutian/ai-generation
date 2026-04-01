@@ -27,9 +27,14 @@
         <!-- 上传区 -->
         <div class="panel-head">
           <span class="panel-title">参考图片 <span class="optional-badge">选填</span></span>
-          <el-tag size="small" :type="uploadedFiles.length >= MAX_REFERENCE_IMAGES ? 'danger' : 'info'">
-            {{ uploadedFiles.length }} / {{ MAX_REFERENCE_IMAGES }} 张
-          </el-tag>
+          <div style="display:flex;align-items:center;gap:8px">
+            <el-tooltip content="关闭时自动压缩大图（>1MB 缩至 1536px），开启后保留原始文件" placement="top">
+              <el-checkbox v-model="useOriginalImage" size="small" style="--el-checkbox-font-size:12px">原图上传</el-checkbox>
+            </el-tooltip>
+            <el-tag size="small" :type="uploadedFiles.length >= MAX_REFERENCE_IMAGES ? 'danger' : 'info'">
+              {{ uploadedFiles.length }} / {{ MAX_REFERENCE_IMAGES }} 张
+            </el-tag>
+          </div>
         </div>
 
         <el-upload
@@ -413,8 +418,9 @@ import { onMounted, onActivated, onUnmounted, onDeactivated } from 'vue'
 import { useRoute } from 'vue-router'
 
 // ── 状态 ──────────────────────────────────────────────────────────────────────
-const queueStore     = useGenerateQueueStore()
-const selectedModel  = ref('gemini-3.1-flash-image-preview')
+const queueStore        = useGenerateQueueStore()
+const selectedModel     = ref('gemini-3.1-flash-image-preview')
+const useOriginalImage  = ref(false)
 const currentModel   = computed(() => IMAGE_MODELS.find(m => m.id === selectedModel.value))
 const uploadedFiles  = ref([])
 const results        = ref([])
@@ -562,7 +568,7 @@ const handlePaste = async (e) => {
     }
     const file = item.getAsFile()
     if (!file) continue
-    const raw = await compressImage(file)
+    const raw = useOriginalImage.value ? file : await compressImage(file)
     uploadedFiles.value.push({
       uid:     Date.now() + Math.random(),
       name:    `pasted-${Date.now()}.${raw.type.split('/')[1] || 'png'}`,
@@ -598,7 +604,7 @@ const handleFileChange = async (file) => {
     ElMessage.warning(`最多上传 ${MAX_REFERENCE_IMAGES} 张参考图`)
     return
   }
-  const raw = await compressImage(file.raw)
+  const raw = useOriginalImage.value ? file.raw : await compressImage(file.raw)
   uploadedFiles.value.push({
     uid:     file.uid,
     name:    file.name,

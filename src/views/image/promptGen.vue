@@ -23,6 +23,9 @@
 
         <div class="panel-head">
           <span class="panel-title">上传图片</span>
+          <el-tooltip content="关闭时自动压缩大图（>1MB 缩至 1536px），开启后保留原始文件" placement="top">
+            <el-checkbox v-model="useOriginalImage" size="small" style="--el-checkbox-font-size:12px">原图上传</el-checkbox>
+          </el-tooltip>
         </div>
 
         <!-- 拖拽上传 -->
@@ -207,9 +210,10 @@ const router        = useRouter()
 const transferStore = useImageTransferStore()
 
 // ── 状态 ──────────────────────────────────────────────────────────────────────
-const uploadedFile    = ref(null)
-const result          = ref(null)
-const isProcessing    = ref(false)
+const uploadedFile     = ref(null)
+const result           = ref(null)
+const isProcessing     = ref(false)
+const useOriginalImage = ref(false)
 const selectedPresetId = ref(null)
 const presetOptions   = ref([])
 const presetLoading   = ref(false)
@@ -237,7 +241,7 @@ const handleSearch = (keyword) => {
 
 // ── 文件处理 ─────────────────────────────────────────────────────────────────
 const handleFileChange = async (file) => {
-  const raw = await compressImage(file.raw)
+  const raw = useOriginalImage.value ? file.raw : await compressImage(file.raw)
   uploadedFile.value = {
     raw,
     name:    file.name,
@@ -304,7 +308,7 @@ const handlePaste = async (e) => {
   if (!imageItem) return
   const file = imageItem.getAsFile()
   if (!file) return
-  const raw = await compressImage(file)
+  const raw = useOriginalImage.value ? file : await compressImage(file)
   if (uploadedFile.value?.preview) URL.revokeObjectURL(uploadedFile.value.preview)
   uploadedFile.value = {
     raw,
