@@ -1,16 +1,13 @@
 <template>
   <div class="report-page">
 
-    <!-- 顶部标题栏 -->
-    <div class="report-header">
-      <div class="header-title">
-        <div class="title-icon"><el-icon><PieChart /></el-icon></div>
-        <div>
-          <h2>图片报表</h2>
-          <p>统计各用户生成图片的情况，按日期范围筛选</p>
-        </div>
+    <!-- 顶栏 -->
+    <div class="top-bar">
+      <div class="top-bar-left">
+        <h2 class="page-title">图片报表</h2>
+        <span class="page-sub">统计各用户生成图片情况</span>
       </div>
-      <div class="header-actions">
+      <div class="top-bar-right">
         <el-date-picker
           v-model="dateRange"
           type="daterange"
@@ -19,48 +16,39 @@
           end-placeholder="结束日期"
           value-format="YYYY-MM-DD"
           :shortcuts="dateShortcuts"
-          style="width:280px"
+          size="small"
+          style="width:260px"
           @change="loadStats"
         />
-        <el-button :loading="loading" @click="loadStats">
-          <el-icon><Refresh /></el-icon> 刷新
-        </el-button>
+        <el-button size="small" :loading="loading" :icon="Refresh" plain @click="loadStats" />
       </div>
     </div>
 
     <!-- 汇总卡片 -->
     <div class="summary-cards" v-loading="loading">
       <div class="summary-card">
-        <div class="card-icon" style="background:linear-gradient(135deg,#8b5cf6,#a78bfa)">
-          <el-icon><User /></el-icon>
-        </div>
+        <div class="card-icon card-icon--purple"><el-icon><User /></el-icon></div>
         <div class="card-body">
           <div class="card-value">{{ summary.totalUsers }}</div>
           <div class="card-label">活跃用户</div>
         </div>
       </div>
       <div class="summary-card">
-        <div class="card-icon" style="background:linear-gradient(135deg,#06b6d4,#67e8f9)">
-          <el-icon><Document /></el-icon>
-        </div>
+        <div class="card-icon card-icon--cyan"><el-icon><Document /></el-icon></div>
         <div class="card-body">
           <div class="card-value">{{ summary.totalRecords }}</div>
           <div class="card-label">生成次数</div>
         </div>
       </div>
       <div class="summary-card">
-        <div class="card-icon" style="background:linear-gradient(135deg,#f59e0b,#fcd34d)">
-          <el-icon><Picture /></el-icon>
-        </div>
+        <div class="card-icon card-icon--amber"><el-icon><Picture /></el-icon></div>
         <div class="card-body">
           <div class="card-value">{{ summary.totalImages }}</div>
           <div class="card-label">生成图片总数</div>
         </div>
       </div>
       <div class="summary-card">
-        <div class="card-icon" style="background:linear-gradient(135deg,#10b981,#6ee7b7)">
-          <el-icon><TrendCharts /></el-icon>
-        </div>
+        <div class="card-icon card-icon--green"><el-icon><TrendCharts /></el-icon></div>
         <div class="card-body">
           <div class="card-value">{{ avgImagesPerUser }}</div>
           <div class="card-label">人均图片数</div>
@@ -145,21 +133,7 @@
           <span class="date-range-tip">{{ trendDays }} 天</span>
         </div>
         <div v-if="!dailyTrend.length" class="trend-empty">暂无数据</div>
-        <div v-else class="trend-chart">
-          <div
-            v-for="item in dailyTrend" :key="item.date"
-            class="trend-col"
-            :title="`${item.date}\n生成次数：${item.records}`"
-          >
-            <div class="bar-wrap">
-              <div
-                class="bar"
-                :style="{ height: barHeight(item.records) + '%' }"
-              />
-            </div>
-            <div class="bar-label">{{ shortDate(item.date) }}</div>
-          </div>
-        </div>
+        <div v-else ref="trendChartEl" class="trend-chart-echarts"></div>
       </div>
 
     </div>
@@ -236,10 +210,11 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { ElMessage } from 'element-plus'
 import { PieChart, Refresh, User, Document, Picture, TrendCharts } from '@element-plus/icons-vue'
 import { getImageStats, getUserDetail } from '@/api/report'
+import * as echarts from 'echarts'
 
 defineOptions({ name: 'ImageStatsReport' })
 
@@ -249,6 +224,58 @@ const dateRange  = ref(defaultDateRange())
 const summary    = ref({ totalUsers: 0, totalRecords: 0, totalImages: 0, startDate: '', endDate: '' })
 const users      = ref([])
 const dailyTrend = ref([])
+
+// ── ECharts 趋势图 ─────────────────────────────────────────────────────────────
+const trendChartEl = ref(null)
+let trendChart = null
+
+function renderTrendChart() {
+  if (!trendChartEl.value || !dailyTrend.value.length) return
+  if (!trendChart) {
+    trendChart = echarts.init(trendChartEl.value)
+  }
+  trendChart.setOption({
+    grid: { top: 20, right: 16, bottom: 36, left: 48 },
+    tooltip: {
+      trigger: 'axis',
+      formatter: (params) => {
+        const p = params[0]
+        return `${p.axisValue}<br/>生成次数：<b>${p.value}</b>`
+      },
+    },
+    xAxis: {
+      type: 'category',
+      data: dailyTrend.value.map(d => shortDate(d.date)),
+      axisLine:  { lineStyle: { color: '#e2e8f0' } },
+      axisTick:  { show: false },
+      axisLabel: { color: '#94a3b8', fontSize: 11 },
+    },
+    yAxis: {
+      type: 'value',
+      minInterval: 1,
+      splitLine: { lineStyle: { color: '#f1f5f9' } },
+      axisLabel: { color: '#94a3b8', fontSize: 11 },
+    },
+    series: [{
+      type: 'line',
+      data: dailyTrend.value.map(d => d.records),
+      smooth: true,
+      symbol: 'circle',
+      symbolSize: 6,
+      lineStyle: { width: 2.5, color: '#8b5cf6' },
+      itemStyle: { color: '#8b5cf6', borderWidth: 2, borderColor: '#fff' },
+      areaStyle: {
+        color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+          { offset: 0, color: 'rgba(139,92,246,0.18)' },
+          { offset: 1, color: 'rgba(139,92,246,0)' },
+        ]),
+      },
+    }],
+  })
+}
+
+watch(dailyTrend, () => nextTick(renderTrendChart))
+onUnmounted(() => { trendChart?.dispose(); trendChart = null })
 
 // ── 计算 ──────────────────────────────────────────────────────────────────────
 const avgImagesPerUser = computed(() =>
@@ -349,11 +376,6 @@ function imagePercent(images) {
   return Math.round((images / maxImages.value) * 100)
 }
 
-function barHeight(count) {
-  if (!maxTrendCount.value) return 0
-  return Math.max(4, Math.round((count / maxTrendCount.value) * 100))
-}
-
 function shortDate(dateStr) {
   return dateStr ? dateStr.slice(5).replace('-', '/') : ''
 }
@@ -385,30 +407,15 @@ onMounted(loadStats)
 
 <style scoped>
 .report-page {
-  padding: 24px;
+  padding: 20px;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 16px;
   height: 100%;
   box-sizing: border-box;
   overflow-y: auto;
 }
 
-/* 标题栏 */
-.report-header {
-  display: flex; align-items: center; justify-content: space-between;
-  background: linear-gradient(135deg, #8b5cf6 0%, #06b6d4 100%);
-  border-radius: 16px; padding: 20px 28px; color: #fff; flex-shrink: 0;
-}
-.header-title { display: flex; align-items: center; gap: 16px; }
-.title-icon {
-  width: 48px; height: 48px; border-radius: 12px;
-  background: rgba(255,255,255,.2);
-  display: flex; align-items: center; justify-content: center; font-size: 24px;
-}
-.report-header h2 { margin: 0; font-size: 20px; font-weight: 700; }
-.report-header p  { margin: 4px 0 0; font-size: 13px; opacity: .85; }
-.header-actions { display: flex; align-items: center; gap: 10px; }
 
 /* 汇总卡片 */
 .summary-cards {
@@ -427,6 +434,10 @@ onMounted(loadStats)
   display: flex; align-items: center; justify-content: center;
   font-size: 22px; color: #fff; flex-shrink: 0;
 }
+.card-icon--purple { background: linear-gradient(135deg, #8b5cf6, #a78bfa); }
+.card-icon--cyan   { background: linear-gradient(135deg, #06b6d4, #67e8f9); }
+.card-icon--amber  { background: linear-gradient(135deg, #f59e0b, #fcd34d); }
+.card-icon--green  { background: linear-gradient(135deg, #10b981, #6ee7b7); }
 .card-value { font-size: 26px; font-weight: 700; color: #1e293b; line-height: 1; }
 .card-label { font-size: 12px; color: #94a3b8; margin-top: 4px; }
 
@@ -489,27 +500,9 @@ onMounted(loadStats)
 .trend-empty {
   text-align: center; padding: 40px; color: #94a3b8; font-size: 14px;
 }
-.trend-chart {
-  display: flex; align-items: flex-end; gap: 4px;
-  height: 120px; overflow-x: auto; padding-bottom: 4px;
-}
-.trend-col {
-  display: flex; flex-direction: column; align-items: center;
-  flex: 1; min-width: 28px; cursor: default;
-}
-.bar-wrap {
-  flex: 1; width: 100%; display: flex; align-items: flex-end;
-}
-.bar {
-  width: 100%; border-radius: 4px 4px 0 0;
-  background: linear-gradient(180deg, #8b5cf6, #a78bfa);
-  transition: height .3s;
-}
-.trend-col:hover .bar { background: linear-gradient(180deg, #7c3aed, #8b5cf6); }
-.bar-label {
-  font-size: 10px; color: #94a3b8; margin-top: 4px;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  max-width: 100%; text-align: center;
+.trend-chart-echarts {
+  height: 180px;
+  width: 100%;
 }
 
 /* ── 详情 Drawer ── */

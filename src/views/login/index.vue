@@ -277,25 +277,6 @@ const handleLogin = async () => {
   margin: 0;
 }
 
-/* ── 功能标签 ─────────────────────────────────────────── */
-.feature-pills {
-  display: flex;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 24px;
-}
-
-.pill {
-  font-size: 11px;
-  font-weight: 500;
-  color: rgba(148, 163, 184, 0.9);
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 20px;
-  padding: 4px 12px;
-  letter-spacing: 0.2px;
-}
 
 /* ── 分隔线 ───────────────────────────────────────────── */
 .divider {

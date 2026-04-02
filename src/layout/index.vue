@@ -83,16 +83,6 @@
             <Fold v-if="!isCollapse" />
             <Expand v-else />
           </el-icon>
-          <!-- 面包屑 -->
-          <el-breadcrumb separator="/">
-            <el-breadcrumb-item
-              v-for="item in breadcrumbs"
-              :key="item.path"
-              :to="item.path"
-            >
-              {{ item.title }}
-            </el-breadcrumb-item>
-          </el-breadcrumb>
         </div>
 
         <div class="header-right">
@@ -163,27 +153,6 @@ const isCollapse = ref(false)
 // 当前激活菜单
 const activeMenu = computed(() => route.path)
 
-// 面包屑：从后端菜单树中找到当前路径的层级
-const breadcrumbs = computed(() => {
-  const result = []
-  const findPath = (menus, path) => {
-    for (const menu of menus) {
-      if (menu.path === path) {
-        result.push({ title: menu.title, path: menu.path })
-        return true
-      }
-      if (menu.children?.length) {
-        if (findPath(menu.children, path)) {
-          result.unshift({ title: menu.title, path: menu.path })
-          return true
-        }
-      }
-    }
-    return false
-  }
-  findPath(authStore.menus, route.path)
-  return result
-})
 
 const toggleCollapse = () => {
   isCollapse.value = !isCollapse.value

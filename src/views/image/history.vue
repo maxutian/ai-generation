@@ -1,53 +1,37 @@
 <template>
   <div class="history-page">
 
-    <!-- 顶部标题栏 -->
-    <div class="studio-header">
-      <div class="header-title">
-        <div class="title-icon"><el-icon><Clock /></el-icon></div>
-        <div>
-          <h2>生成历史</h2>
-          <p>查看所有 AI 图片生成记录，共 {{ total }} 条</p>
-        </div>
+    <!-- 顶栏 -->
+    <div class="top-bar">
+      <div class="top-bar-left">
+        <h2 class="page-title">生成历史</h2>
+        <span class="page-count">共 {{ total }} 条</span>
       </div>
-    </div>
-
-    <!-- 筛选栏 -->
-    <div class="filter-bar">
-      <!-- 日期范围 -->
-      <el-date-picker
-        v-model="dateRange"
-        type="daterange"
-        range-separator="至"
-        start-placeholder="开始日期"
-        end-placeholder="结束日期"
-        format="YYYY-MM-DD"
-        value-format="YYYY-MM-DD"
-        clearable
-        size="small"
-        style="width: 260px"
-        @change="handleFilterChange"
-      />
-
-      <!-- 模型筛选 -->
-      <el-select
-        v-model="filterModel"
-        placeholder="全部模型"
-        clearable size="small"
-        style="width: 200px"
-        @change="handleFilterChange"
-      >
-        <el-option
-          v-for="m in IMAGE_MODELS" :key="m.id"
-          :label="m.name" :value="m.id"
+      <div class="top-bar-right">
+        <el-date-picker
+          v-model="dateRange"
+          type="daterange"
+          range-separator="至"
+          start-placeholder="开始日期"
+          end-placeholder="结束日期"
+          format="YYYY-MM-DD"
+          value-format="YYYY-MM-DD"
+          clearable size="small"
+          style="width: 260px"
+          @change="handleFilterChange"
         />
-      </el-select>
-
-      <!-- 重置 -->
-      <el-button size="small" plain @click="handleReset">重置</el-button>
-
-      <!-- 刷新 -->
-      <el-button size="small" plain :icon="Refresh" :loading="loading" @click="fetchList">刷新</el-button>
+        <el-select
+          v-model="filterModel"
+          placeholder="全部模型"
+          clearable size="small"
+          style="width: 200px"
+          @change="handleFilterChange"
+        >
+          <el-option v-for="m in IMAGE_MODELS" :key="m.id" :label="m.name" :value="m.id" />
+        </el-select>
+        <el-button size="small" plain @click="handleReset">重置</el-button>
+        <el-button size="small" plain :icon="Refresh" :loading="loading" @click="fetchList" />
+      </div>
     </div>
 
     <!-- 内容区 -->
@@ -280,28 +264,6 @@ onMounted(fetchList)
   overflow: hidden;
 }
 
-/* 标题栏 */
-.studio-header {
-  display: flex; align-items: center; justify-content: space-between;
-  background: linear-gradient(135deg, #f59e0b 0%, #ef4444 100%);
-  border-radius: 16px; padding: 20px 28px; color: #fff;
-  flex-shrink: 0;
-}
-.header-title { display: flex; align-items: center; gap: 16px; }
-.title-icon {
-  width: 48px; height: 48px; border-radius: 12px;
-  background: rgba(255,255,255,.2); display: flex; align-items: center;
-  justify-content: center; font-size: 24px;
-}
-.studio-header h2 { margin: 0; font-size: 20px; font-weight: 700; }
-.studio-header p  { margin: 4px 0 0; font-size: 13px; opacity: .85; }
-
-/* 筛选栏 */
-.filter-bar {
-  display: flex; align-items: center; gap: 12px; flex-shrink: 0;
-  background: #fff; border-radius: 12px;
-  padding: 14px 20px; box-shadow: 0 2px 12px rgba(0,0,0,.06);
-}
 
 /* 内容区 */
 .history-body {

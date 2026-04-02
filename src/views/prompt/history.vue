@@ -1,33 +1,28 @@
 <template>
   <div class="prompt-history-page">
 
-    <!-- 顶部标题栏 -->
-    <div class="studio-header">
-      <div class="header-title">
-        <div class="title-icon"><el-icon><Clock /></el-icon></div>
-        <div>
-          <h2>提示词历史</h2>
-          <p>查看所有 AI 图片理解与提示词生成记录，共 {{ total }} 条</p>
-        </div>
+    <!-- 顶栏 -->
+    <div class="top-bar">
+      <div class="top-bar-left">
+        <h2 class="page-title">提示词历史</h2>
+        <span class="page-count">共 {{ total }} 条</span>
       </div>
-    </div>
-
-    <!-- 筛选栏 -->
-    <div class="filter-bar">
-      <el-date-picker
-        v-model="dateRange"
-        type="daterange"
-        range-separator="至"
-        start-placeholder="开始日期"
-        end-placeholder="结束日期"
-        format="YYYY-MM-DD"
-        value-format="YYYY-MM-DD"
-        clearable size="small"
-        style="width:260px"
-        @change="handleFilterChange"
-      />
-      <el-button size="small" plain @click="handleReset">重置</el-button>
-      <el-button size="small" plain :icon="Refresh" :loading="loading" @click="fetchList">刷新</el-button>
+      <div class="top-bar-right">
+        <el-date-picker
+          v-model="dateRange"
+          type="daterange"
+          range-separator="至"
+          start-placeholder="开始日期"
+          end-placeholder="结束日期"
+          format="YYYY-MM-DD"
+          value-format="YYYY-MM-DD"
+          clearable size="small"
+          style="width:260px"
+          @change="handleFilterChange"
+        />
+        <el-button size="small" plain @click="handleReset">重置</el-button>
+        <el-button size="small" plain :icon="Refresh" :loading="loading" @click="fetchList" />
+      </div>
     </div>
 
     <!-- 内容区 -->
@@ -86,13 +81,13 @@
 
               <!-- 提示词 -->
               <div class="content-section">
-                <div class="content-label">📝 提示词</div>
+                <div class="content-label"><el-icon><EditPen /></el-icon> 提示词</div>
                 <div class="prompt-text">{{ record.prompt }}</div>
               </div>
 
               <!-- 标签 -->
               <div class="content-section" v-if="record.tags?.length">
-                <div class="content-label">🏷️ 标签</div>
+                <div class="content-label"><el-icon><PriceTag /></el-icon> 标签</div>
                 <div class="tags-wrap">
                   <el-tag
                     v-for="tag in record.tags" :key="tag"
@@ -103,7 +98,7 @@
 
               <!-- 描述 -->
               <div class="content-section" v-if="record.description">
-                <div class="content-label">📋 描述</div>
+                <div class="content-label"><el-icon><Document /></el-icon> 描述</div>
                 <div class="desc-text">{{ record.description }}</div>
               </div>
 
@@ -138,7 +133,7 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
-import { Clock, ZoomIn, Picture, Refresh } from '@element-plus/icons-vue'
+import { Clock, ZoomIn, Picture, Refresh, EditPen, PriceTag, Document } from '@element-plus/icons-vue'
 import { getPromptHistory } from '@/api/promptHistory'
 
 defineOptions({ name: 'PromptHistory' })
@@ -210,28 +205,6 @@ onMounted(fetchList)
   overflow: hidden;
 }
 
-/* 标题栏 */
-.studio-header {
-  display: flex; align-items: center; justify-content: space-between;
-  background: linear-gradient(135deg, #8b5cf6 0%, #06b6d4 100%);
-  border-radius: 16px; padding: 20px 28px; color: #fff;
-  flex-shrink: 0;
-}
-.header-title { display: flex; align-items: center; gap: 16px; }
-.title-icon {
-  width: 48px; height: 48px; border-radius: 12px;
-  background: rgba(255,255,255,.2); display: flex; align-items: center;
-  justify-content: center; font-size: 24px;
-}
-.studio-header h2 { margin: 0; font-size: 20px; font-weight: 700; }
-.studio-header p  { margin: 4px 0 0; font-size: 13px; opacity: .85; }
-
-/* 筛选栏 */
-.filter-bar {
-  display: flex; align-items: center; gap: 12px; flex-shrink: 0;
-  background: #fff; border-radius: 12px;
-  padding: 14px 20px; box-shadow: 0 2px 12px rgba(0,0,0,.06);
-}
 
 /* 内容区 */
 .history-body {
@@ -303,7 +276,7 @@ onMounted(fetchList)
   flex: 1; display: flex; flex-direction: column; gap: 10px; min-width: 0;
 }
 .content-section { display: flex; flex-direction: column; gap: 4px; }
-.content-label { font-size: 12px; color: #94a3b8; font-weight: 500; }
+.content-label { font-size: 12px; color: #94a3b8; font-weight: 500; display: flex; align-items: center; gap: 4px; }
 
 .prompt-text {
   font-size: 13px; color: #334155; line-height: 1.7;

@@ -1,14 +1,11 @@
 <template>
   <div class="pg-page">
 
-    <!-- 顶部标题栏 -->
-    <div class="studio-header">
-      <div class="header-title">
-        <div class="title-icon"><el-icon><Opportunity /></el-icon></div>
-        <div>
-          <h2>提示词生成</h2>
-          <p>上传图片，AI 自动理解内容并生成可用于图片生成的提示词</p>
-        </div>
+    <!-- 顶栏 -->
+    <div class="top-bar">
+      <div class="top-bar-left">
+        <h2 class="page-title">提示词生成</h2>
+        <span class="page-sub">上传图片，AI 自动理解内容并生成提示词</span>
       </div>
       <el-button size="small" plain @click="$router.push('/prompt/preset')">
         <el-icon><Setting /></el-icon> 管理预设
@@ -18,98 +15,88 @@
     <!-- 主工作区 -->
     <div class="studio-body">
 
-      <!-- 左侧：上传 + 配置 -->
+      <!-- 左侧：上传 + 配置（可滚动）+ 分析按钮（固定底部） -->
       <div class="upload-panel">
+        <div class="panel-scroll">
 
-        <div class="panel-head">
-          <span class="panel-title">上传图片</span>
-          <!-- <el-tooltip content="关闭时自动压缩大图（>1MB 缩至 1536px），开启后保留原始文件" placement="top">
-            <el-checkbox v-model="useOriginalImage" size="small" style="--el-checkbox-font-size:12px">原图上传</el-checkbox>
-          </el-tooltip> -->
-        </div>
-
-        <!-- 拖拽上传 -->
-        <el-upload
-          v-show="!uploadedFile"
-          class="upload-dragger" drag
-          :auto-upload="false" accept="image/*"
-          :on-change="handleFileChange" :show-file-list="false"
-        >
-          <div class="upload-placeholder">
-            <div class="upload-icon-wrap">
-              <el-icon class="upload-icon"><UploadFilled /></el-icon>
-            </div>
-            <p class="upload-text">拖拽图片到此处，或 <em>点击上传</em></p>
-            <p class="upload-hint">支持 JPG、PNG、WEBP，单张</p>
+          <div class="panel-head">
+            <span class="panel-title">上传图片</span>
           </div>
-        </el-upload>
 
-        <!-- 已上传预览 -->
-        <div v-if="uploadedFile" class="preview-wrap">
-          <img :src="uploadedFile.preview" class="preview-img" />
-          <el-icon class="preview-remove" @click="removeFile"><Close /></el-icon>
-        </div>
-
-        <!-- 预设选择（搜索下拉） -->
-        <div class="preset-area">
-          <div class="panel-title" style="margin-bottom:8px">
-            分析预设
-            <span class="optional">（选填，默认通用分析）</span>
-          </div>
-          <el-select
-            v-model="selectedPresetId"
-            placeholder="搜索或选择预设..."
-            filterable
-            remote
-            clearable
-            :remote-method="handleSearch"
-            :loading="presetLoading"
-            style="width:100%"
+          <!-- 拖拽上传 -->
+          <el-upload
+            v-show="!uploadedFile"
+            class="upload-dragger" drag
+            :auto-upload="false" accept="image/*"
+            :on-change="handleFileChange" :show-file-list="false"
           >
-            <el-option
-              v-for="p in presetOptions"
-              :key="p.id"
-              :label="p.name"
-              :value="p.id"
-            >
-              <div class="preset-option">
-                <div class="preset-option-top">
-                  <span class="preset-name">{{ p.name }}</span>
-                  <el-tag v-if="p.isSystem" size="small" type="info">内置</el-tag>
-                </div>
-                <div class="preset-desc-text" v-if="p.description">{{ p.description }}</div>
+            <div class="upload-placeholder">
+              <div class="upload-icon-wrap">
+                <el-icon class="upload-icon"><UploadFilled /></el-icon>
               </div>
-            </el-option>
-            <!-- 空态提示 -->
-            <template #empty>
-              <div class="select-empty">
-                <p>未找到相关预设</p>
-                <el-button size="small" text type="primary"
-                  @click="$router.push('/prompt/preset')">去新增预设</el-button>
-              </div>
-            </template>
-          </el-select>
+              <p class="upload-text">拖拽图片到此处，或 <em>点击上传</em></p>
+              <p class="upload-hint">支持 JPG、PNG、WEBP，单张</p>
+            </div>
+          </el-upload>
 
-          <!-- 已选预设的说明 -->
-          <div v-if="selectedPreset" class="preset-selected-tip">
-            <el-icon><InfoFilled /></el-icon>
-            <span>{{ selectedPreset.description }}</span>
+          <!-- 已上传预览 -->
+          <div v-if="uploadedFile" class="preview-wrap">
+            <img :src="uploadedFile.preview" class="preview-img" />
+            <el-icon class="preview-remove" @click="removeFile"><Close /></el-icon>
           </div>
-        </div>
 
-        <!-- 分析按钮 -->
-        <el-button
-          type="primary" class="generate-btn"
-          :loading="isProcessing" :disabled="!uploadedFile || isProcessing"
-          @click="handleAnalyze"
-        >
-          <el-icon v-if="!isProcessing"><Opportunity /></el-icon>
-          {{ isProcessing ? 'AI 分析中...' : '开始分析' }}
-        </el-button>
+          <!-- 预设选择（搜索下拉） -->
+          <div class="preset-area">
+            <div class="panel-title" style="margin-bottom:8px">
+              分析预设
+              <span class="optional">（选填，默认通用分析）</span>
+            </div>
+            <el-select
+              v-model="selectedPresetId"
+              placeholder="搜索或选择预设..."
+              filterable remote clearable
+              :remote-method="handleSearch"
+              :loading="presetLoading"
+              style="width:100%"
+            >
+              <el-option v-for="p in presetOptions" :key="p.id" :label="p.name" :value="p.id">
+                <div class="preset-option">
+                  <div class="preset-option-top">
+                    <span class="preset-name">{{ p.name }}</span>
+                    <el-tag v-if="p.isSystem" size="small" type="info">内置</el-tag>
+                  </div>
+                  <div class="preset-desc-text" v-if="p.description">{{ p.description }}</div>
+                </div>
+              </el-option>
+              <template #empty>
+                <div class="select-empty">
+                  <p>未找到相关预设</p>
+                  <el-button size="small" text type="primary"
+                    @click="$router.push('/prompt/preset')">去新增预设</el-button>
+                </div>
+              </template>
+            </el-select>
+            <div v-if="selectedPreset" class="preset-selected-tip">
+              <el-icon><InfoFilled /></el-icon>
+              <span>{{ selectedPreset.description }}</span>
+            </div>
+          </div>
 
-        <div class="api-note">
-          <el-icon><Picture /></el-icon>
-          <span>使用 <strong>gemini-2.5-flash</strong> 理解图片内容，生成可直接用于生图的提示词</span>
+        </div><!-- /panel-scroll -->
+
+        <!-- 固定底部：分析按钮 -->
+        <div class="panel-footer">
+          <el-button
+            type="primary" class="generate-btn"
+            :loading="isProcessing" :disabled="!uploadedFile || isProcessing"
+            @click="handleAnalyze"
+          >
+            <el-icon v-if="!isProcessing"><Opportunity /></el-icon>
+            {{ isProcessing ? 'AI 分析中...' : '开始分析' }}
+          </el-button>
+          <div class="api-note">
+            使用 <strong>gemini-2.5-flash</strong> 理解图片内容
+          </div>
         </div>
       </div>
 
@@ -329,41 +316,49 @@ onUnmounted(()   => document.removeEventListener('paste', handlePaste))
 
 <style scoped>
 .pg-page {
-  padding: 24px;
+  padding: 20px;
   height: 100%;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 14px;
   box-sizing: border-box;
   overflow: hidden;
 }
 
-.studio-header {
-  display: flex; align-items: center; justify-content: space-between;
-  background: linear-gradient(135deg, #8b5cf6 0%, #06b6d4 100%);
-  border-radius: 16px; padding: 20px 28px; color: #fff;
-  flex-shrink: 0;
-}
-.header-title { display: flex; align-items: center; gap: 16px; }
-.title-icon {
-  width: 48px; height: 48px; border-radius: 12px;
-  background: rgba(255,255,255,.2); display: flex; align-items: center;
-  justify-content: center; font-size: 24px;
-}
-.studio-header h2 { margin: 0; font-size: 20px; font-weight: 700; }
-.studio-header p  { margin: 4px 0 0; font-size: 13px; opacity: .85; }
 
 .studio-body {
   flex: 1; display: grid;
-  grid-template-columns: 340px 1fr;
-  gap: 20px; min-height: 0;
+  grid-template-columns: 320px 1fr;
+  gap: 16px; min-height: 0;
 }
 
 /* 左侧面板 */
 .upload-panel {
-  background: #fff; border-radius: 16px;
-  padding: 20px; display: flex; flex-direction: column; gap: 16px;
-  box-shadow: 0 2px 12px rgba(0,0,0,.06); overflow-y: auto;
+  background: var(--card-bg);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--card-border);
+  box-shadow: var(--card-shadow);
+  display: flex; flex-direction: column;
+  overflow: hidden;
+}
+
+.panel-scroll {
+  flex: 1; overflow-y: auto;
+  padding: 16px;
+  display: flex; flex-direction: column; gap: 14px;
+  scrollbar-width: thin; scrollbar-color: #e2e8f0 transparent;
+}
+.panel-scroll::-webkit-scrollbar { width: 4px; }
+.panel-scroll::-webkit-scrollbar-track { background: transparent; }
+.panel-scroll::-webkit-scrollbar-thumb { background: #e2e8f0; border-radius: 4px; }
+.panel-scroll::-webkit-scrollbar-thumb:hover { background: #cbd5e1; }
+
+.panel-footer {
+  padding: 14px 16px;
+  border-top: 1px solid var(--card-border);
+  background: var(--card-bg);
+  flex-shrink: 0;
+  display: flex; flex-direction: column; gap: 8px;
 }
 
 .panel-head { display: flex; align-items: center; justify-content: space-between; }
@@ -421,25 +416,25 @@ onUnmounted(()   => document.removeEventListener('paste', handlePaste))
 
 /* 按钮 */
 .generate-btn {
-  width: 100%; height: 44px; font-size: 15px; font-weight: 600;
-  border-radius: 10px; border: none; letter-spacing: .3px;
+  width: 100%; height: 42px; font-size: 14px; font-weight: 600;
+  border-radius: var(--radius-md); border: none; letter-spacing: .3px;
   background: linear-gradient(135deg, #8b5cf6, #06b6d4);
 }
 .generate-btn:hover { opacity: .9; }
 
 .api-note {
-  display: flex; align-items: center; gap: 6px;
-  font-size: 11px; color: #94a3b8; background: #f8fafc;
-  border-radius: 8px; padding: 8px 12px;
+  text-align: center;
+  font-size: 11px; color: var(--text-placeholder);
 }
-.api-note .el-icon { color: #8b5cf6; flex-shrink: 0; }
-.api-note strong { color: #475569; }
+.api-note strong { color: var(--text-muted); }
 
 /* 右侧结果面板 */
 .result-panel {
-  background: #fff; border-radius: 16px;
+  background: var(--card-bg);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--card-border);
   padding: 20px; display: flex; flex-direction: column; gap: 16px;
-  box-shadow: 0 2px 12px rgba(0,0,0,.06); overflow-y: auto;
+  box-shadow: var(--card-shadow); overflow-y: auto;
 }
 
 .result-empty {
