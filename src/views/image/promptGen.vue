@@ -23,9 +23,9 @@
 
         <div class="panel-head">
           <span class="panel-title">上传图片</span>
-          <el-tooltip content="关闭时自动压缩大图（>1MB 缩至 1536px），开启后保留原始文件" placement="top">
+          <!-- <el-tooltip content="关闭时自动压缩大图（>1MB 缩至 1536px），开启后保留原始文件" placement="top">
             <el-checkbox v-model="useOriginalImage" size="small" style="--el-checkbox-font-size:12px">原图上传</el-checkbox>
-          </el-tooltip>
+          </el-tooltip> -->
         </div>
 
         <!-- 拖拽上传 -->
@@ -192,7 +192,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted, onActivated, onDeactivated } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
@@ -322,7 +322,9 @@ onMounted(() => {
   loadPresets()
   document.addEventListener('paste', handlePaste)
 })
-onUnmounted(() => document.removeEventListener('paste', handlePaste))
+onActivated(()   => document.addEventListener('paste', handlePaste))
+onDeactivated(() => document.removeEventListener('paste', handlePaste))
+onUnmounted(()   => document.removeEventListener('paste', handlePaste))
 </script>
 
 <style scoped>

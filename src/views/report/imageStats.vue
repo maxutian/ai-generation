@@ -105,17 +105,17 @@
               <span class="image-count">{{ row.images }}</span>
             </template>
           </el-table-column>
-          <el-table-column label="模型分布" min-width="220">
+          <el-table-column label="模型 / 分辨率 / 张数" min-width="260">
             <template #default="{ row }">
               <div class="model-tags">
                 <el-tag
-                  v-for="(cnt, model) in row.byModel" :key="model"
+                  v-for="item in (row.modelResolution || [])" :key="`${item.model}-${item.resolution}`"
                   size="small" class="model-tag"
-                  :type="modelTagType(shortModelName(model))"
+                  :type="modelTagType(shortModelName(item.model))"
                 >
-                  {{ model }} × {{ cnt }}
+                  {{ item.model }} / {{ item.resolution }} × {{ item.count }}
                 </el-tag>
-                <span v-if="!Object.keys(row.byModel).length" class="no-data">—</span>
+                <span v-if="!(row.modelResolution || []).length" class="no-data">—</span>
               </div>
             </template>
           </el-table-column>
@@ -200,11 +200,17 @@
             <span class="detail-time">{{ formatTime(row.createdAt) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="模型" min-width="200">
+        <el-table-column label="模型" min-width="160">
           <template #default="{ row }">
             <el-tag size="small" :type="modelTagType(shortModelName(row.model))">
-              {{ row.model }}
+              {{ shortModelName(row.model) }}
             </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="分辨率" width="80" align="center">
+          <template #default="{ row }">
+            <span v-if="row.resolution" class="res-badge">{{ row.resolution }}</span>
+            <span v-else class="no-data">—</span>
           </template>
         </el-table-column>
         <el-table-column label="生成图片" width="90" align="center">
@@ -464,9 +470,10 @@ onMounted(loadStats)
 /* 图片数量 */
 .image-count { font-weight: 700; color: #8b5cf6; }
 
-/* 模型标签 */
+/* 模型分布 */
 .model-tags { display: flex; flex-wrap: wrap; gap: 4px; }
 .model-tag  { font-size: 11px; }
+.res-badge  { font-size: 11px; font-family: var(--font-mono); color: #64748b; }
 .no-data    { color: #cbd5e1; font-size: 13px; }
 
 /* 进度条 */

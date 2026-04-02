@@ -24,7 +24,7 @@ export const IMAGE_MODELS = [
   {
     id:          'gemini-3.1-flash-image-preview',
     name:        'Nano Banana 2',
-    desc:        '速度快 · 质量接近Pro · 有免费额度',
+    desc:        '速度快 · 质量接近Pro',
     speed:       '~5s',
     quality:     3,
     supportsRes: true,
@@ -33,7 +33,7 @@ export const IMAGE_MODELS = [
   {
     id:          'gemini-3-pro-image-preview',
     name:        'Nano Banana Pro',
-    desc:        '最高质量 · 支持14张参考图 · 思考模式',
+    desc:        '最高质量 · 支持14张参考图',
     speed:       '~10s',
     quality:     3,
     supportsRes: true,
@@ -42,7 +42,7 @@ export const IMAGE_MODELS = [
   {
     id:          'gemini-2.5-flash-image',
     name:        'Nano Banana',
-    desc:        '极速低延迟 · 最低成本 · 仅1K分辨率',
+    desc:        '极速低延迟 · 最低成本',
     speed:       '~3s',
     quality:     2,
     supportsRes: false,
@@ -51,7 +51,7 @@ export const IMAGE_MODELS = [
   {
     id:          'seedream-5-lite',
     name:        'Seedream 5 Lite',
-    desc:        '即梦5.0轻量版 · 构图角度准确 · 中文提示词强',
+    desc:        '即梦5.0轻量版 · 构图角度准确',
     speed:       '~10s',
     quality:     3,
     supportsRes: false,

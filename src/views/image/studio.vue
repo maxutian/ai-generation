@@ -1,144 +1,167 @@
 <template>
   <div class="studio-page">
 
-    <!-- 顶部标题栏 -->
-    <div class="studio-header">
-      <div class="header-title">
-        <div class="title-icon"><el-icon><MagicStick /></el-icon></div>
-        <div>
-          <h2>AI 图片工作台</h2>
-          <p>纯文字生图 · 或上传最多 14 张参考图生成变体，完成一张立即展示</p>
-        </div>
-      </div>
-      <div class="header-actions" v-if="results.length">
-        <el-button :icon="Download" @click="downloadAll">
-          批量下载 ({{ results.length }})
-        </el-button>
-        <el-button type="danger" plain :icon="Delete" @click="clearResults">清空结果</el-button>
-      </div>
-    </div>
-
-    <!-- 主工作区 -->
+    <!-- 主工作区：无顶部 Header，直接双栏布局 -->
     <div class="studio-body">
 
-      <!-- 左侧：上传 + 配置 -->
+      <!-- 左侧：上传 + 配置（可滚动）+ 生成按钮（固定底部） -->
       <div class="upload-panel">
+        <div class="panel-scroll">
 
-        <!-- 上传区 -->
-        <div class="panel-head">
-          <span class="panel-title">参考图片 <span class="optional-badge">选填</span></span>
-          <div style="display:flex;align-items:center;gap:8px">
-            <el-tooltip content="关闭时自动压缩大图（>1MB 缩至 1536px），开启后保留原始文件" placement="top">
-              <el-checkbox v-model="useOriginalImage" size="small" style="--el-checkbox-font-size:12px">原图上传</el-checkbox>
-            </el-tooltip>
-            <el-tag size="small" :type="uploadedFiles.length >= MAX_REFERENCE_IMAGES ? 'danger' : 'info'">
-              {{ uploadedFiles.length }} / {{ MAX_REFERENCE_IMAGES }} 张
-            </el-tag>
-          </div>
-        </div>
-
-        <el-upload
-          v-show="!uploadedFiles.length"
-          class="upload-dragger" drag multiple
-          :auto-upload="false" accept="image/*"
-          :on-change="handleFileChange" :show-file-list="false"
-        >
-          <div class="upload-placeholder">
-            <div class="upload-icon-wrap">
-              <el-icon class="upload-icon"><UploadFilled /></el-icon>
+          <!-- 上传区 -->
+          <div class="panel-head">
+            <span class="panel-title">参考图片 <span class="optional-badge">选填</span></span>
+            <div style="display:flex;align-items:center;gap:8px">
+              <!-- <el-tooltip content="关闭时自动压缩大图（>1MB 缩至 1536px），开启后保留原始文件" placement="top">
+                <el-checkbox v-model="useOriginalImage" size="small" style="--el-checkbox-font-size:12px">原图上传</el-checkbox>
+              </el-tooltip> -->
+              <el-tag size="small" :type="uploadedFiles.length >= MAX_REFERENCE_IMAGES ? 'danger' : 'info'">
+                {{ uploadedFiles.length }} / {{ MAX_REFERENCE_IMAGES }} 张
+              </el-tag>
             </div>
-            <p class="upload-text">拖拽图片到此处，或 <em>点击上传</em></p>
-            <p class="upload-hint">可选 · 支持 JPG、PNG、WEBP，最多 {{ MAX_REFERENCE_IMAGES }} 张<br>不上传则纯文字生图</p>
           </div>
-        </el-upload>
 
-        <div v-if="uploadedFiles.length" class="uploaded-list">
-          <div class="uploaded-grid">
-            <div
-              v-for="(file, idx) in uploadedFiles" :key="file.uid"
-              class="upload-thumb"
-            >
-              <el-image
-                :src="file.preview"
-                :preview-src-list="uploadedFiles.map(f => f.preview)"
-                :initial-index="idx"
-                fit="cover"
-                preview-teleported
-                style="width:100%;height:100%;display:block"
-              />
-              <div class="thumb-index">{{ idx + 1 }}</div>
-              <el-icon class="thumb-remove" @click.stop="removeFile(idx)"><Close /></el-icon>
+          <el-upload
+            v-show="!uploadedFiles.length"
+            class="upload-dragger" drag multiple
+            :auto-upload="false" accept="image/*"
+            :on-change="handleFileChange" :show-file-list="false"
+          >
+            <div class="upload-placeholder">
+              <div class="upload-icon-wrap">
+                <el-icon class="upload-icon"><UploadFilled /></el-icon>
+              </div>
+              <p class="upload-text">拖拽图片到此处，或 <em>点击上传</em></p>
+              <p class="upload-hint">可选 · 支持 JPG、PNG、WEBP，最多 {{ MAX_REFERENCE_IMAGES }} 张<br>不上传则纯文字生图</p>
             </div>
-            <el-upload
-              v-if="uploadedFiles.length < MAX_REFERENCE_IMAGES"
-              class="upload-add-btn" multiple :auto-upload="false"
-              accept="image/*" :on-change="handleFileChange" :show-file-list="false"
-            >
-              <div class="add-btn-inner">
-                <el-icon><Plus /></el-icon>
-                <span>添加</span>
-              </div>
-            </el-upload>
-          </div>
-        </div>
+          </el-upload>
 
-        <!-- 模型选择 -->
-        <div class="model-selector">
-          <div class="prompt-label" style="margin-bottom:8px">模型</div>
-          <el-select v-model="selectedModel" style="width:100%">
-            <el-option
-              v-for="m in IMAGE_MODELS" :key="m.id"
-              :label="m.name" :value="m.id"
-            >
-              <div class="model-select-option">
-                <div class="model-select-left">
-                  <span class="model-name">{{ m.name }}</span>
-                  <span class="model-speed">⚡ {{ m.speed }}</span>
-                </div>
-                <div class="model-select-right">
-                  <span class="model-tag" :class="`tag-${m.tag}`">{{ m.tag }}</span>
-                  <span class="model-stars">{{ '★'.repeat(m.quality) }}{{ '☆'.repeat(3 - m.quality) }}</span>
-                </div>
-              </div>
-            </el-option>
-          </el-select>
-          <!-- 当前选中模型的描述 -->
-          <div class="model-selected-tip" v-if="currentModel">
-            {{ currentModel.desc }}
-          </div>
-        </div>
-
-        <!-- 提示词 -->
-        <div class="prompt-area">
-          <div class="prompt-label-row">
-            <div class="prompt-label">提示词 <span class="optional"></span></div>
-            <div class="prompt-actions">
-              <!-- 历史记录按钮，有历史才显示 -->
-              <el-button
-                v-if="promptHistory.length > 0"
-                size="small" plain
-                @click="historyVisible = true"
-              >历史记录 {{ promptHistory.length }}</el-button>
-              <el-button
-                size="small" plain
-                :loading="optimizing"
-                :disabled="!prompt.trim()"
-                @click="handleOptimize"
+          <div v-if="uploadedFiles.length" class="uploaded-list">
+            <div class="uploaded-grid">
+              <div
+                v-for="(file, idx) in uploadedFiles" :key="file.uid"
+                class="upload-thumb"
               >
-                <el-icon v-if="!optimizing"><MagicStick /></el-icon>
-                {{ optimizing ? '优化中...' : '优化提示词' }}
-              </el-button>
+                <el-image
+                  :src="file.preview"
+                  :preview-src-list="uploadedFiles.map(f => f.preview)"
+                  :initial-index="idx"
+                  fit="cover"
+                  preview-teleported
+                  style="width:100%;height:100%;display:block"
+                />
+                <div class="thumb-index">{{ idx + 1 }}</div>
+                <el-icon class="thumb-remove" @click.stop="removeFile(idx)"><Close /></el-icon>
+              </div>
+              <el-upload
+                v-if="uploadedFiles.length < MAX_REFERENCE_IMAGES"
+                class="upload-add-btn" multiple :auto-upload="false"
+                accept="image/*" :on-change="handleFileChange" :show-file-list="false"
+              >
+                <div class="add-btn-inner">
+                  <el-icon><Plus /></el-icon>
+                  <span>添加</span>
+                </div>
+              </el-upload>
             </div>
           </div>
-          <el-input
-            v-model="prompt" type="textarea" :rows="6" resize="vertical"
-            placeholder="描述你想生成的图片，例如：一只赛博朋克风格的猫坐在霓虹灯下..."
-          />
-          <div class="prompt-tags">
-            <el-tag
-              v-for="tag in promptTags" :key="tag" size="small"
-              class="prompt-tag" @click="appendTag(tag)"
-            >{{ tag }}</el-tag>
+
+          <!-- 模型选择 -->
+          <div class="form-section">
+            <div class="form-label">模型</div>
+            <el-select v-model="selectedModel" style="width:100%">
+              <el-option
+                v-for="m in IMAGE_MODELS" :key="m.id"
+                :label="m.name" :value="m.id"
+              >
+                <div class="model-select-option">
+                  <div class="model-select-left">
+                    <span class="model-name">{{ m.name }}</span>
+                    <span class="model-speed">⚡ {{ m.speed }}</span>
+                  </div>
+                  <div class="model-select-right">
+                    <span class="model-tag" :class="`tag-${m.tag}`">{{ m.tag }}</span>
+                    <span class="model-stars">{{ '★'.repeat(m.quality) }}{{ '☆'.repeat(3 - m.quality) }}</span>
+                  </div>
+                </div>
+              </el-option>
+            </el-select>
+            <div class="model-selected-tip" v-if="currentModel">{{ currentModel.desc }}</div>
+          </div>
+
+          <!-- 提示词 -->
+          <div class="form-section">
+            <div class="prompt-label-row">
+              <div class="form-label">提示词</div>
+              <div class="prompt-actions">
+                <el-button
+                  v-if="promptHistory.length > 0"
+                  size="small" plain
+                  @click="historyVisible = true"
+                >历史 {{ promptHistory.length }}</el-button>
+                <el-button
+                  size="small" plain
+                  :loading="optimizing"
+                  :disabled="!prompt.trim()"
+                  @click="handleOptimize"
+                >
+                  <el-icon v-if="!optimizing"><MagicStick /></el-icon>
+                  {{ optimizing ? '优化中...' : 'AI 优化' }}
+                </el-button>
+              </div>
+            </div>
+            <el-input
+              v-model="prompt" type="textarea" :rows="5" resize="none"
+              placeholder="描述你想生成的图片，例如：一只赛博朋克风格的猫坐在霓虹灯下..."
+            />
+            <div class="prompt-tags">
+              <el-tag
+                v-for="tag in promptTags" :key="tag" size="small"
+                class="prompt-tag" @click="appendTag(tag)"
+              >{{ tag }}</el-tag>
+            </div>
+          </div>
+
+          <!-- 参数配置 -->
+          <div class="form-section">
+            <div class="config-row">
+              <div class="config-item">
+                <label>宽高比</label>
+                <el-select v-model="aspectRatio" size="small">
+                  <el-option v-for="r in ASPECT_RATIOS" :key="r" :label="r" :value="r" />
+                </el-select>
+              </div>
+              <div class="config-item" v-if="currentModel?.supportsRes">
+                <label>分辨率</label>
+                <el-select v-model="resolution" size="small">
+                  <el-option v-for="r in RESOLUTIONS" :key="r" :label="r" :value="r" />
+                </el-select>
+              </div>
+              <div class="config-item">
+                <label>生成数量</label>
+                <el-input-number
+                  v-model="generateCount" size="small"
+                  :min="1" :max="20" :step="1" controls-position="right"
+                  style="width:100%"
+                />
+              </div>
+            </div>
+          </div>
+
+        </div><!-- /panel-scroll -->
+
+        <!-- 底部固定：生成按钮 -->
+        <div class="panel-footer">
+          <el-button
+            type="primary" class="generate-btn"
+            :disabled="!uploadedFiles.length && !prompt.trim()"
+            @click="handleGenerate"
+          >
+            <el-icon><MagicStick /></el-icon>
+            生成 {{ generateCount }} 张
+          </el-button>
+          <div class="api-note">
+            点击生成即加入队列 · 完成一张立即展示
           </div>
         </div>
 
@@ -195,70 +218,19 @@
           </template>
         </el-dialog>
 
-        <!-- 平台快捷比例 -->
-        <div class="platform-presets">
-          <span class="preset-label">平台快选</span>
-          <div class="preset-btns">
-            <el-button
-              v-for="p in PLATFORM_PRESETS" :key="p.label" size="small"
-              :type="aspectRatio === p.ratio ? 'primary' : ''"
-              plain @click="aspectRatio = p.ratio"
-            >{{ p.label }}</el-button>
-          </div>
-        </div>
-
-        <!-- 参数配置 -->
-        <div class="config-row">
-          <!-- 宽高比：所有模型都支持 -->
-          <div class="config-item">
-            <label>宽高比</label>
-            <el-select v-model="aspectRatio" size="small">
-              <el-option v-for="r in ASPECT_RATIOS" :key="r" :label="r" :value="r" />
-            </el-select>
-          </div>
-          <!-- 分辨率：仅 supportsRes 的模型显示 -->
-          <div class="config-item" v-if="currentModel?.supportsRes">
-            <label>分辨率</label>
-            <el-select v-model="resolution" size="small">
-              <el-option v-for="r in RESOLUTIONS" :key="r" :label="r" :value="r" />
-            </el-select>
-          </div>
-          <div class="config-item">
-            <label>生成数量</label>
-            <el-input-number
-              v-model="generateCount" size="small"
-              :min="1" :max="20" :step="1" controls-position="right"
-              style="width:100%"
-            />
-          </div>
-        </div>
-
-        <!-- 生成按钮 -->
-        <el-button
-          type="primary" class="generate-btn"
-          :disabled="!uploadedFiles.length && !prompt.trim()"
-          @click="handleGenerate"
-        >
-          <el-icon><MagicStick /></el-icon>
-          生成 {{ generateCount }} 张变体
-        </el-button>
-
-        <!-- 提示说明 -->
-        <div class="api-note">
-          <el-icon><Picture /></el-icon>
-          <span>点击生成即加入队列 · 完成一张立即展示 · 支持纯文字或图文混合</span>
-        </div>
-      </div>
+      </div><!-- /upload-panel -->
 
       <!-- 右侧：结果区 -->
       <div class="result-panel">
 
-        <div class="panel-head">
-          <span class="panel-title">生成结果</span>
-          <div class="panel-head-right">
+        <!-- 结果面板头部 -->
+        <div class="result-head">
+          <div class="result-head-left">
+            <span class="panel-title">生成结果</span>
             <el-tag v-if="results.length" size="small" type="success">{{ results.length }} 张</el-tag>
-
-            <!-- 队列徽标：有任务时显示，点击弹出任务列表 -->
+          </div>
+          <div class="result-head-right">
+            <!-- 队列徽标 -->
             <el-popover
               v-if="queueStore.hasActive"
               placement="bottom-end"
@@ -268,11 +240,10 @@
               <template #reference>
                 <el-button size="small" type="warning" plain class="queue-badge-btn">
                   <el-icon class="spin"><Loading /></el-icon>
-                  {{ queueStore.pendingTasks.reduce((s, t) => s + t.count, 0) + (queueStore.runningTask ? Math.max(0, queueStore.runningTask.count - queueStore.runningTask.doneCount) : 0) }} 张
+                  {{ queueStore.pendingTasks.reduce((s, t) => s + t.count, 0) + (queueStore.runningTask ? Math.max(0, queueStore.runningTask.count - queueStore.runningTask.doneCount) : 0) }} 张排队中
                 </el-button>
               </template>
               <div class="queue-popover-inner">
-                <!-- Running：按剩余图片数展开 -->
                 <div
                   v-for="i in (queueStore.runningTask ? Math.max(0, queueStore.runningTask.count - queueStore.runningTask.doneCount) : 0)"
                   :key="`running-${i}`"
@@ -281,7 +252,6 @@
                   <el-icon class="spin qpi-running"><Loading /></el-icon>
                   <span class="qpi-prompt">{{ queueStore.runningTask.prompt || '（纯图生图）' }}</span>
                 </div>
-                <!-- Pending：按每个任务的图片数展开 -->
                 <template v-for="task in queueStore.pendingTasks" :key="task.id">
                   <div
                     v-for="i in task.count" :key="`${task.id}-${i}`"
@@ -303,6 +273,11 @@
                 </div>
               </div>
             </el-popover>
+
+            <template v-if="results.length">
+              <el-button size="small" :icon="Download" plain @click="downloadAll">批量下载</el-button>
+              <el-button size="small" :icon="Delete" plain type="danger" @click="clearResults">清空</el-button>
+            </template>
           </div>
         </div>
 
@@ -327,25 +302,35 @@
               v-for="img in results" :key="img.id"
               class="result-card result-card--done"
             >
-              <div class="result-img-wrap" @click="openPreview(img)">
+              <div class="result-img-wrap">
                 <img :src="img.url" loading="lazy" />
                 <div class="result-badge">变体 {{ img.variantIndex }}</div>
-                <div class="result-mask">
-                  <el-icon class="mask-zoom"><ZoomIn /></el-icon>
+                <!-- 悬停遮罩：快捷操作 -->
+                <div class="result-overlay">
+                  <div class="overlay-actions">
+                    <el-tooltip content="预览">
+                      <button class="ov-btn" @click.stop="openPreview(img)">
+                        <el-icon><ZoomIn /></el-icon>
+                      </button>
+                    </el-tooltip>
+                    <el-tooltip content="下载">
+                      <button class="ov-btn" @click.stop="downloadOne(img)">
+                        <el-icon><Download /></el-icon>
+                      </button>
+                    </el-tooltip>
+                    <el-tooltip content="删除">
+                      <button class="ov-btn ov-btn--danger" @click.stop="removeResult(img.id)">
+                        <el-icon><Delete /></el-icon>
+                      </button>
+                    </el-tooltip>
+                  </div>
+                  <div v-if="img.description" class="overlay-desc">{{ img.description }}</div>
                 </div>
-              </div>
-              <div class="result-meta" v-if="img.description">
-                <p class="result-desc">{{ img.description }}</p>
-              </div>
-              <div class="result-actions">
-                <el-tooltip content="预览"><el-button circle size="small" :icon="ZoomIn" @click="openPreview(img)" /></el-tooltip>
-                <el-tooltip content="下载"><el-button circle size="small" :icon="Download" @click="downloadOne(img)" /></el-tooltip>
-                <el-tooltip content="删除"><el-button circle size="small" :icon="Delete" type="danger" plain @click="removeResult(img.id)" /></el-tooltip>
               </div>
             </div>
           </transition-group>
 
-          <!-- Running 卡片：按剩余图片数渲染 -->
+          <!-- Running 骨架卡片 -->
           <div
             v-for="i in (queueStore.runningTask ? Math.max(0, queueStore.runningTask.count - queueStore.runningTask.doneCount) : 0)"
             :key="`running-${i}`"
@@ -360,7 +345,7 @@
             </div>
           </div>
 
-          <!-- Pending 卡片：按每个任务的图片数渲染，取消按钮仅在首张卡片上显示 -->
+          <!-- Pending 卡片 -->
           <template v-for="task in queueStore.pendingTasks" :key="task.id">
             <div
               v-for="i in task.count" :key="`${task.id}-${i}`"
@@ -384,8 +369,9 @@
           <el-icon><Picture /></el-icon>
           <span>{{ lastDescription }}</span>
         </div>
-      </div>
-    </div>
+      </div><!-- /result-panel -->
+
+    </div><!-- /studio-body -->
 
     <!-- 大图预览 -->
     <el-image-viewer
@@ -526,13 +512,6 @@ const handleReOptimize = async () => {
     optimizing.value = false
   }
 }
-
-const PLATFORM_PRESETS = [
-  { label: '淘宝/天猫', ratio: '1:1'  },
-  { label: '小红书',    ratio: '3:4'  },
-  { label: '抖音封面',  ratio: '9:16' },
-  { label: 'PC Banner', ratio: '16:9' },
-]
 
 const promptTags = [
   '纯白背景', '生活方式场景', '产品特写', '模特穿搭',
@@ -689,114 +668,153 @@ const clearResults = () => {
 <style scoped>
 /* ── 整体布局 ──────────────────────────────────────────────────────────────── */
 .studio-page {
-  padding: 24px;
   height: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
+  padding: 20px;
   box-sizing: border-box;
   overflow: hidden;
 }
 
-.studio-header {
-  display: flex; align-items: center; justify-content: space-between;
-  background: linear-gradient(135deg, #0ea5e9 0%, #6366f1 100%);
-  border-radius: 16px; padding: 20px 28px; color: #fff;
-  flex-shrink: 0;
-}
-.header-title { display: flex; align-items: center; gap: 16px; }
-.title-icon {
-  width: 48px; height: 48px; border-radius: 12px;
-  background: rgba(255,255,255,.2); display: flex; align-items: center;
-  justify-content: center; font-size: 24px;
-}
-.studio-header h2 { margin: 0; font-size: 20px; font-weight: 700; }
-.studio-header p  { margin: 4px 0 0; font-size: 13px; opacity: .85; }
-.header-actions   { display: flex; gap: 10px; }
-
 .studio-body {
-  flex: 1;
+  height: 100%;
   display: grid;
-  grid-template-columns: 360px 1fr;
-  gap: 20px;
-  min-height: 0;
+  grid-template-columns: 320px 1fr;
+  gap: 16px;
 }
 
 /* ── 左侧面板 ─────────────────────────────────────────────────────────────── */
 .upload-panel {
-  background: #fff; border-radius: 16px;
-  padding: 20px; display: flex; flex-direction: column; gap: 16px;
-  box-shadow: 0 2px 12px rgba(0,0,0,.06);
-  overflow-y: auto;
+  background: var(--card-bg);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--card-shadow);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--card-border);
 }
 
-/* 队列徽标按钮 */
-.queue-badge-btn {
-  display: flex; align-items: center; gap: 5px;
+.panel-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  scrollbar-width: thin;
+  scrollbar-color: #e2e8f0 transparent;
+}
+.panel-scroll::-webkit-scrollbar { width: 4px; }
+.panel-scroll::-webkit-scrollbar-track { background: transparent; }
+.panel-scroll::-webkit-scrollbar-thumb {
+  background: #e2e8f0;
+  border-radius: 4px;
+}
+.panel-scroll::-webkit-scrollbar-thumb:hover { background: #cbd5e1; }
+
+.panel-footer {
+  padding: 14px 16px;
+  border-top: 1px solid var(--card-border);
+  background: var(--card-bg);
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .panel-head {
-  display: flex; align-items: center; justify-content: space-between;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
 }
-.panel-title { font-size: 14px; font-weight: 600; color: #1e293b; }
+
+.panel-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
 .optional-badge {
-  font-size: 10px; font-weight: 500; color: #94a3b8;
-  background: #f1f5f9; border-radius: 4px;
-  padding: 1px 5px; margin-left: 4px; vertical-align: middle;
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--text-placeholder);
+  background: var(--card-border);
+  border-radius: var(--radius-sm);
+  padding: 1px 5px;
+  margin-left: 4px;
+  vertical-align: middle;
+}
+
+/* 表单区块 */
+.form-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.form-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
 }
 
 /* 拖拽上传 */
 .upload-dragger { width: 100%; }
 :deep(.el-upload-dragger) {
-  border: 2px dashed #cbd5e1; border-radius: 12px;
-  background: #f8fafc; transition: all .2s;
+  border: 2px dashed #cbd5e1;
+  border-radius: var(--radius-md);
+  background: var(--page-bg);
+  transition: all var(--transition-base);
 }
-:deep(.el-upload-dragger:hover) { border-color: #0ea5e9; background: #f0f9ff; }
-.upload-placeholder { padding: 24px 16px; text-align: center; }
+:deep(.el-upload-dragger:hover) { border-color: var(--brand-accent); background: #f0f9ff; }
+.upload-placeholder { padding: 20px 12px; text-align: center; }
 .upload-icon-wrap {
-  width: 56px; height: 56px; border-radius: 14px;
+  width: 48px; height: 48px;
+  border-radius: var(--radius-md);
   background: linear-gradient(135deg, #e0f2fe, #ddd6fe);
-  display: flex; align-items: center; justify-content: center; margin: 0 auto 12px;
+  display: flex; align-items: center; justify-content: center; margin: 0 auto 10px;
 }
-.upload-icon { font-size: 28px; color: #0ea5e9; }
-.upload-text { font-size: 14px; color: #475569; margin: 0 0 4px; }
-.upload-text em { color: #0ea5e9; font-style: normal; }
-.upload-hint { font-size: 12px; color: #94a3b8; margin: 0; }
+.upload-icon { font-size: 24px; color: var(--brand-accent); }
+.upload-text { font-size: 13px; color: var(--text-secondary); margin: 0 0 4px; }
+.upload-text em { color: var(--brand-accent); font-style: normal; }
+.upload-hint { font-size: 11px; color: var(--text-placeholder); margin: 0; }
 
 /* 缩略图网格 */
 .uploaded-grid {
-  display: grid; grid-template-columns: repeat(4, 1fr);
-  gap: 8px;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
 }
 .upload-thumb {
-  position: relative; aspect-ratio: 1; border-radius: 8px;
-  overflow: hidden; background: #f1f5f9;
+  position: relative; aspect-ratio: 1;
+  border-radius: var(--radius-sm);
+  overflow: hidden; background: var(--card-border);
 }
-.upload-thumb img { width: 100%; height: 100%; object-fit: cover; }
 .thumb-index {
-  position: absolute; top: 4px; left: 4px;
+  position: absolute; top: 3px; left: 3px;
   background: rgba(0,0,0,.55); color: #fff;
-  font-size: 10px; font-weight: 700;
-  padding: 1px 5px; border-radius: 4px;
+  font-size: 9px; font-weight: 700;
+  padding: 1px 4px; border-radius: 3px;
 }
 .thumb-remove {
-  position: absolute; top: 4px; right: 4px;
+  position: absolute; top: 3px; right: 3px;
   background: rgba(0,0,0,.5); color: #fff;
   border-radius: 50%; padding: 3px; cursor: pointer;
-  font-size: 10px; transition: background .2s;
+  font-size: 9px; transition: background var(--transition-base);
 }
-.thumb-remove:hover { background: #ef4444; }
+.thumb-remove:hover { background: var(--color-danger); }
 
 .upload-add-btn { aspect-ratio: 1; }
 :deep(.upload-add-btn .el-upload) { width: 100%; height: 100%; }
 .add-btn-inner {
-  width: 100%; height: 100%; border: 2px dashed #cbd5e1;
-  border-radius: 8px; display: flex; flex-direction: column;
-  align-items: center; justify-content: center; gap: 4px;
-  color: #94a3b8; cursor: pointer; font-size: 11px; transition: all .2s;
+  width: 100%; height: 100%;
+  border: 2px dashed #cbd5e1;
+  border-radius: var(--radius-sm);
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 3px;
+  color: var(--text-placeholder); cursor: pointer;
+  font-size: 10px; transition: all var(--transition-base);
 }
-.add-btn-inner:hover { border-color: #0ea5e9; color: #0ea5e9; }
-.add-btn-inner .el-icon { font-size: 18px; }
+.add-btn-inner:hover { border-color: var(--brand-accent); color: var(--brand-accent); }
+.add-btn-inner .el-icon { font-size: 16px; }
 
 /* 模型选择 */
 .model-select-option {
@@ -805,11 +823,11 @@ const clearResults = () => {
 }
 .model-select-left { display: flex; align-items: center; gap: 8px; }
 .model-select-right { display: flex; align-items: center; gap: 6px; }
-.model-name { font-size: 13px; font-weight: 600; color: #1e293b; }
-.model-speed { font-size: 11px; color: #0ea5e9; }
+.model-name { font-size: 13px; font-weight: 600; color: var(--text-primary); }
+.model-speed { font-size: 11px; color: var(--brand-accent); }
 .model-tag {
   font-size: 10px; font-weight: 700; padding: 1px 6px;
-  border-radius: 4px; letter-spacing: .3px;
+  border-radius: var(--radius-sm); letter-spacing: .3px;
 }
 .tag-推荐 { background: #dbeafe; color: #1d4ed8; }
 .tag-最强 { background: #fce7f3; color: #9d174d; }
@@ -818,168 +836,239 @@ const clearResults = () => {
 .tag-专业 { background: #ede9fe; color: #5b21b6; }
 .model-stars { font-size: 11px; color: #f59e0b; letter-spacing: 1px; }
 .model-selected-tip {
-  font-size: 11px; color: #64748b;
-  background: #f8fafc; border-radius: 8px;
-  padding: 6px 10px; margin-top: 4px;
+  font-size: 11px; color: var(--text-muted);
+  background: var(--page-bg); border-radius: var(--radius-sm);
+  padding: 5px 8px;
 }
 
 /* 提示词 */
-.prompt-area { display: flex; flex-direction: column; gap: 8px; }
 .prompt-label-row {
   display: flex; align-items: center;
   justify-content: space-between;
 }
-.prompt-actions { display: flex; align-items: center; gap: 6px; }
-.prompt-label { font-size: 13px; font-weight: 500; color: #374151; }
-.optional { font-size: 11px; color: #94a3b8; font-weight: 400; }
-.prompt-tags { display: flex; flex-wrap: wrap; gap: 6px; }
-.prompt-tag { cursor: pointer; transition: all .2s; }
-.optimize-hint { font-size: 12px; color: #64748b; margin-bottom: 10px; }
-.prompt-tag:hover { background: #0ea5e9; color: #fff; border-color: #0ea5e9; }
+.prompt-actions { display: flex; align-items: center; gap: 5px; }
+.prompt-tags { display: flex; flex-wrap: wrap; gap: 5px; }
+.prompt-tag { cursor: pointer; transition: all var(--transition-base); }
+.optimize-hint { font-size: 12px; color: var(--text-muted); margin-bottom: 10px; }
+.prompt-tag:hover { background: var(--brand-accent); color: #fff; border-color: var(--brand-accent); }
 
 /* 历史记录 */
 .history-list { display: flex; flex-direction: column; gap: 12px; max-height: 400px; overflow-y: auto; }
 .history-item {
-  border: 1px solid #e2e8f0; border-radius: 8px;
+  border: 1px solid var(--card-border); border-radius: var(--radius-md);
   padding: 12px; display: flex; flex-direction: column; gap: 8px;
 }
 .history-meta { display: flex; align-items: center; gap: 8px; }
-.history-index { font-size: 12px; color: #94a3b8; }
+.history-index { font-size: 12px; color: var(--text-placeholder); }
 .history-label {
-  font-size: 11px; padding: 1px 6px; border-radius: 4px;
+  font-size: 11px; padding: 1px 6px; border-radius: var(--radius-sm);
   background: #dbeafe; color: #1d4ed8;
 }
 .history-content {
-  font-size: 13px; color: #374151; line-height: 1.6;
+  font-size: 13px; color: var(--text-secondary); line-height: 1.6;
   display: -webkit-box; -webkit-line-clamp: 3;
   -webkit-box-orient: vertical; overflow: hidden;
 }
 .history-actions { display: flex; justify-content: flex-end; }
 
 /* 参数配置 */
-.platform-presets { display: flex; flex-direction: column; gap: 6px; }
-.preset-label { font-size: 11px; color: #64748b; }
-.preset-btns  { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
-.preset-btns .el-button { width: 100%; margin: 0; }
 .config-row { display: flex; gap: 8px; }
 .config-item { flex: 1; display: flex; flex-direction: column; gap: 4px; }
-.config-item label { font-size: 11px; color: #64748b; }
+.config-item label { font-size: 11px; color: var(--text-muted); }
 .config-item .el-select { width: 100%; }
 
-/* 生成按钮 */
+/* 生成按钮（底部固定） */
 .generate-btn {
-  width: 100%; height: 44px; font-size: 15px; font-weight: 600;
-  border-radius: 10px;
-  background: linear-gradient(135deg, #0ea5e9, #6366f1);
+  width: 100%; height: 42px; font-size: 14px; font-weight: 600;
+  border-radius: var(--radius-md);
+  background: var(--brand-gradient);
   border: none; letter-spacing: .3px;
 }
 .generate-btn:hover { opacity: .9; }
 
-/* API说明 */
 .api-note {
-  display: flex; align-items: center; gap: 6px;
-  font-size: 11px; color: #94a3b8; background: #f8fafc;
-  border-radius: 8px; padding: 8px 12px;
+  text-align: center;
+  font-size: 11px; color: var(--text-placeholder);
 }
-.api-note .el-icon { color: #0ea5e9; flex-shrink: 0; }
-.api-note strong { color: #475569; }
 
 /* ── 右侧结果面板 ─────────────────────────────────────────────────────────── */
 .result-panel {
-  background: #fff; border-radius: 16px;
-  padding: 20px; display: flex; flex-direction: column; gap: 16px;
-  box-shadow: 0 2px 12px rgba(0,0,0,.06);
+  background: var(--card-bg);
+  border-radius: var(--radius-lg);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-shadow: var(--card-shadow);
+  border: 1px solid var(--card-border);
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #e2e8f0 transparent;
+}
+.result-panel::-webkit-scrollbar { width: 4px; }
+.result-panel::-webkit-scrollbar-track { background: transparent; }
+.result-panel::-webkit-scrollbar-thumb {
+  background: #e2e8f0;
+  border-radius: 4px;
+}
+.result-panel::-webkit-scrollbar-thumb:hover { background: #cbd5e1; }
+
+/* 结果面板头部 */
+.result-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+}
+.result-head-left { display: flex; align-items: center; gap: 8px; }
+.result-head-right { display: flex; align-items: center; gap: 8px; }
+
+/* 队列徽标按钮 */
+.queue-badge-btn {
+  display: flex; align-items: center; gap: 5px;
 }
 
-.panel-head-right { display: flex; align-items: center; gap: 8px; }
-.generating-tag { display: flex; align-items: center; gap: 4px; }
-
 /* 空状态 */
-.result-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 60px 0; }
+.result-empty {
+  flex: 1;
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  gap: 12px; padding: 60px 0;
+}
 .empty-illustration { position: relative; width: 80px; height: 80px; margin-bottom: 8px; }
 .empty-circle {
   position: absolute; border-radius: 50%; opacity: .15;
 }
-.c1 { width: 80px; height: 80px; background: #0ea5e9; top: 0; left: 0; }
-.c2 { width: 56px; height: 56px; background: #6366f1; top: 12px; left: 12px; }
+.c1 { width: 80px; height: 80px; background: var(--brand-accent); top: 0; left: 0; }
+.c2 { width: 56px; height: 56px; background: var(--color-purple); top: 12px; left: 12px; }
 .c3 { width: 32px; height: 32px; background: #ec4899; top: 24px; left: 24px; }
-.empty-icon { font-size: 32px; color: #94a3b8; position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); z-index: 1; }
-.result-empty p { margin: 0; color: #64748b; font-size: 14px; }
-.empty-sub { font-size: 12px; color: #94a3b8 !important; }
+.empty-icon { font-size: 32px; color: var(--text-placeholder); position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); z-index: 1; }
+.result-empty p { margin: 0; color: var(--text-muted); font-size: 14px; }
+.empty-sub { font-size: 12px; color: var(--text-placeholder) !important; }
 
 /* 结果网格 */
 .result-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 16px;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 12px;
+  align-content: start;
 }
 
 /* 结果卡 */
 .result-card {
-  border-radius: 12px; overflow: hidden;
-  background: #f8fafc; border: 1px solid #e2e8f0;
-  transition: transform .2s, box-shadow .2s;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--page-bg);
+  border: 1px solid var(--card-border);
+  transition: transform var(--transition-base), box-shadow var(--transition-base);
 }
-.result-card:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(0,0,0,.1); }
+.result-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--card-shadow-hover);
+}
 
+/* 完成卡片：仅图片 + 遮罩 */
 .result-card--done .result-img-wrap {
-  position: relative; aspect-ratio: 1; overflow: hidden; cursor: pointer;
+  position: relative;
+  aspect-ratio: 1;
+  overflow: hidden;
+  cursor: pointer;
 }
 .result-card--done .result-img-wrap img {
-  width: 100%; height: 100%; object-fit: cover; transition: transform .3s;
+  width: 100%; height: 100%;
+  object-fit: cover;
+  transition: transform var(--transition-slow);
+  display: block;
 }
 .result-card--done .result-img-wrap:hover img { transform: scale(1.05); }
-.result-mask {
-  position: absolute; inset: 0; background: rgba(0,0,0,.4);
-  display: flex; align-items: center; justify-content: center;
-  opacity: 0; transition: opacity .2s;
-}
-.result-img-wrap:hover .result-mask { opacity: 1; }
-.mask-zoom { font-size: 28px; color: #fff; }
 
 .result-badge {
   position: absolute; bottom: 6px; left: 6px;
   background: rgba(0,0,0,.55); color: #fff;
   font-size: 10px; font-weight: 700;
-  padding: 2px 7px; border-radius: 5px; letter-spacing: .3px;
+  padding: 2px 7px; border-radius: 4px; letter-spacing: .3px;
 }
 
-.result-meta { padding: 8px 12px 0; }
-.result-desc { font-size: 11px; color: #64748b; margin: 0; line-height: 1.5; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+/* 悬停遮罩 */
+.result-overlay {
+  position: absolute; inset: 0;
+  background: rgba(0,0,0,.5);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  opacity: 0;
+  transition: opacity var(--transition-base);
+}
+.result-img-wrap:hover .result-overlay { opacity: 1; }
 
-.result-actions {
-  display: flex; justify-content: center; gap: 8px;
-  padding: 10px 12px 12px;
+.overlay-actions {
+  display: flex;
+  gap: 10px;
+}
+.ov-btn {
+  width: 38px; height: 38px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255,255,255,0.6);
+  background: rgba(255,255,255,0.15);
+  color: #fff;
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer;
+  font-size: 16px;
+  transition: all var(--transition-base);
+  backdrop-filter: blur(4px);
+}
+.ov-btn:hover {
+  background: rgba(255,255,255,0.3);
+  border-color: #fff;
+  transform: scale(1.1);
+}
+.ov-btn--danger:hover {
+  background: rgba(239, 68, 68, 0.5);
+  border-color: #fca5a5;
+}
+
+.overlay-desc {
+  font-size: 11px;
+  color: rgba(255,255,255,0.75);
+  text-align: center;
+  padding: 0 12px;
+  line-height: 1.5;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  max-width: 90%;
 }
 
 /* 骨架屏 */
 .result-card--loading {
   display: flex; align-items: center; justify-content: center;
-  min-height: 200px;
+  aspect-ratio: 1;
   background: linear-gradient(135deg, #f0f9ff 0%, #f5f3ff 100%);
 }
 .skeleton-img { text-align: center; }
 .skeleton-spinner {
-  position: relative; width: 56px; height: 56px; margin: 0 auto 12px;
+  position: relative; width: 48px; height: 48px; margin: 0 auto 10px;
 }
 .spinner-ring {
-  width: 56px; height: 56px; border-radius: 50%;
+  width: 48px; height: 48px; border-radius: 50%;
   border: 3px solid #e0f2fe;
-  border-top-color: #0ea5e9;
+  border-top-color: var(--brand-accent);
   animation: spin 1s linear infinite;
   position: absolute; top: 0; left: 0;
 }
-.spinner-icon { font-size: 24px; color: #0ea5e9; position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); }
-.skeleton-text { font-size: 12px; color: #94a3b8; margin: 0; }
+.spinner-icon { font-size: 20px; color: var(--brand-accent); position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); }
+.skeleton-text { font-size: 11px; color: var(--text-placeholder); margin: 0; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* Pending 卡片 */
 .result-card--pending {
   display: flex; flex-direction: column;
   align-items: center; justify-content: center;
-  min-height: 200px; gap: 12px;
-  background: #f1f5f9;
+  aspect-ratio: 1; gap: 10px;
+  background: var(--page-bg);
   border: 1px dashed #cbd5e1;
   position: relative; overflow: hidden;
 }
@@ -987,41 +1076,38 @@ const clearResults = () => {
   display: flex; flex-direction: column;
   align-items: center; gap: 8px;
 }
-.pending-clock {
-  font-size: 28px; color: #cbd5e1;
-}
-.pending-cancel {
-  opacity: 0; transition: opacity .2s;
-}
+.pending-clock { font-size: 24px; color: #cbd5e1; }
+.pending-cancel { opacity: 0; transition: opacity var(--transition-base); }
 .result-card--pending:hover .pending-cancel { opacity: 1; }
-.result-card--pending:hover .pending-clock  { color: #94a3b8; }
+.result-card--pending:hover .pending-clock  { color: var(--text-placeholder); }
 
 /* Popover 内容 */
 .queue-popover-inner { display: flex; flex-direction: column; gap: 2px; }
 .queue-popover-item {
   display: flex; align-items: center; gap: 8px;
-  padding: 7px 4px; border-bottom: 1px solid #f1f5f9;
+  padding: 7px 4px; border-bottom: 1px solid var(--card-border);
 }
 .queue-popover-item:last-of-type { border-bottom: none; }
-.qpi-running { color: #f59e0b; font-size: 14px; flex-shrink: 0; }
+.qpi-running { color: var(--color-warning); font-size: 14px; flex-shrink: 0; }
 .qpi-pending { color: #cbd5e1; font-size: 14px; flex-shrink: 0; }
 .qpi-prompt {
-  flex: 1; font-size: 12px; color: #475569;
+  flex: 1; font-size: 12px; color: var(--text-secondary);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .queue-popover-footer {
   padding-top: 8px; display: flex; justify-content: flex-end;
-  border-top: 1px solid #f1f5f9; margin-top: 4px;
+  border-top: 1px solid var(--card-border); margin-top: 4px;
 }
 
 /* 生成描述 */
 .generation-desc {
   display: flex; align-items: flex-start; gap: 8px;
-  padding: 12px 16px; background: #f0f9ff;
-  border-radius: 10px; border-left: 3px solid #0ea5e9;
-  font-size: 12px; color: #475569; line-height: 1.6;
+  padding: 10px 14px; background: #f0f9ff;
+  border-radius: var(--radius-md); border-left: 3px solid var(--brand-accent);
+  font-size: 12px; color: var(--text-secondary); line-height: 1.6;
+  flex-shrink: 0;
 }
-.generation-desc .el-icon { color: #0ea5e9; flex-shrink: 0; margin-top: 2px; }
+.generation-desc .el-icon { color: var(--brand-accent); flex-shrink: 0; margin-top: 2px; }
 
 /* 过渡动画 */
 .result-fade-enter-active { animation: fadeInUp .4s ease; }

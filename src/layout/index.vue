@@ -4,8 +4,24 @@
     <el-aside :width="isCollapse ? '64px' : '220px'" class="sidebar">
       <!-- Logo -->
       <div class="logo" :class="{ collapsed: isCollapse }">
-        <el-icon class="logo-icon"><Monitor /></el-icon>
-        <span v-if="!isCollapse" class="logo-text">Admin System</span>
+        <svg class="logo-svg" width="28" height="28" viewBox="0 0 36 36" fill="none">
+          <rect width="36" height="36" rx="9" fill="url(#sidebarLogoGrad)"/>
+          <path d="M18 8 L26 14 L26 22 L18 28 L10 22 L10 14 Z" stroke="white" stroke-width="1.5" fill="none" stroke-linejoin="round"/>
+          <circle cx="18" cy="18" r="3" fill="white"/>
+          <path d="M18 8 L18 15" stroke="white" stroke-width="1.5"/>
+          <path d="M18 21 L18 28" stroke="white" stroke-width="1.5"/>
+          <path d="M10 14 L16.2 17.5" stroke="white" stroke-width="1.5"/>
+          <path d="M19.8 18.5 L26 22" stroke="white" stroke-width="1.5"/>
+          <path d="M10 22 L16.2 18.5" stroke="white" stroke-width="1.5"/>
+          <path d="M19.8 17.5 L26 14" stroke="white" stroke-width="1.5"/>
+          <defs>
+            <linearGradient id="sidebarLogoGrad" x1="0" y1="0" x2="36" y2="36">
+              <stop offset="0%" stop-color="#3b82f6"/>
+              <stop offset="100%" stop-color="#6366f1"/>
+            </linearGradient>
+          </defs>
+        </svg>
+        <span v-if="!isCollapse" class="logo-text">AI Studio</span>
       </div>
 
       <!-- 菜单（从后端动态获取） -->
@@ -198,8 +214,8 @@ const handleCommand = async (cmd) => {
 }
 
 .sidebar {
-  background: #1e293b;
-  transition: width 0.3s;
+  background: var(--sidebar-bg);
+  transition: width var(--transition-slow);
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -211,9 +227,10 @@ const handleCommand = async (cmd) => {
   align-items: center;
   padding: 0 20px;
   gap: 10px;
-  border-bottom: 1px solid #334155;
+  border-bottom: 1px solid var(--sidebar-border);
   white-space: nowrap;
   overflow: hidden;
+  flex-shrink: 0;
 }
 
 .logo.collapsed {
@@ -221,17 +238,17 @@ const handleCommand = async (cmd) => {
   justify-content: center;
 }
 
-.logo-icon {
-  font-size: 24px;
-  color: #60a5fa;
+.logo-svg {
   flex-shrink: 0;
+  display: block;
 }
 
 .logo-text {
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 700;
   color: #f1f5f9;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.3px;
+  font-family: var(--font-sans);
 }
 
 .sidebar-menu {
@@ -246,14 +263,14 @@ const handleCommand = async (cmd) => {
 }
 
 .header {
-  height: 60px !important;
-  background: #fff;
-  border-bottom: 1px solid #e5e7eb;
+  height: var(--header-height) !important;
+  background: var(--header-bg);
+  border-bottom: 1px solid var(--header-border);
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 0 20px;
-  box-shadow: 0 1px 4px rgba(0,0,0,0.08);
+  box-shadow: var(--header-shadow);
 }
 
 .header-left {
@@ -265,14 +282,14 @@ const handleCommand = async (cmd) => {
 .collapse-btn {
   font-size: 20px;
   cursor: pointer;
-  color: #64748b;
+  color: var(--text-muted);
   padding: 4px;
-  border-radius: 4px;
-  transition: all 0.2s;
+  border-radius: var(--radius-sm);
+  transition: all var(--transition-base);
 }
 .collapse-btn:hover {
-  color: #3b82f6;
-  background: #eff6ff;
+  color: var(--brand-primary);
+  background: var(--brand-primary-light);
 }
 
 .header-right {
@@ -284,14 +301,14 @@ const handleCommand = async (cmd) => {
 .header-icon {
   font-size: 18px;
   cursor: pointer;
-  color: #64748b;
+  color: var(--text-muted);
   padding: 6px;
-  border-radius: 6px;
-  transition: all 0.2s;
+  border-radius: var(--radius-md);
+  transition: all var(--transition-base);
 }
 .header-icon:hover {
-  color: #3b82f6;
-  background: #eff6ff;
+  color: var(--brand-primary);
+  background: var(--brand-primary-light);
 }
 
 .user-info {
@@ -300,16 +317,16 @@ const handleCommand = async (cmd) => {
   gap: 8px;
   cursor: pointer;
   padding: 4px 8px;
-  border-radius: 8px;
-  transition: background 0.2s;
+  border-radius: var(--radius-md);
+  transition: background var(--transition-base);
 }
 .user-info:hover {
-  background: #f1f5f9;
+  background: var(--card-border);
 }
 
 .username {
   font-size: 14px;
-  color: #374151;
+  color: var(--text-secondary);
   font-weight: 500;
 }
 
@@ -320,18 +337,19 @@ const handleCommand = async (cmd) => {
   cursor: pointer;
   padding: 4px 10px;
   border-radius: 20px;
-  background: #fef3c7;
-  color: #d97706;
+  background: var(--credit-bg);
+  color: var(--credit-color);
   font-size: 13px;
   font-weight: 600;
-  transition: background 0.2s;
+  font-family: var(--font-mono);
+  transition: background var(--transition-base);
 }
 .credit-badge:hover {
   background: #fde68a;
 }
 
 .main-content {
-  background: #f8fafc;
+  background: var(--page-bg);
   overflow-y: auto;
   padding: 0;
   height: 100%;
