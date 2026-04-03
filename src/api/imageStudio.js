@@ -86,7 +86,7 @@ async function handleResponse(res) {
 function parseImageResults(images = []) {
   return images.map(img => ({
     id:       `result-${Date.now()}-${img.index}`,
-    url:      img.dataUrl,     // data:image/png;base64,xxx，直接用于 <img src>
+    url:      img.ossUrl || img.dataUrl,  // 优先用 OSS URL，降级用 base64（OSS 上传失败时）
     mimeType: img.mimeType,
     base64:   img.base64Data,
   }))
@@ -143,7 +143,7 @@ export async function generateWithReferenceImages({
  * 限并发地生成 count 张，每完成一张立即触发回调（流式展示效果）。
  * 并发数跟随 TASK_BATCH_SIZE，保证批次内所有请求同时发出。
  */
-const MAX_CONCURRENT = TASK_BATCH_SIZE
+const MAX_CONCURRENT = Math.min(TASK_BATCH_SIZE, 6)
 
 export async function generateMultiple({
   model, files, prompt, aspectRatio, resolution, count = 1, onOneFinished,
@@ -184,7 +184,7 @@ export async function generateMultiple({
 export function downloadImage(img) {
   const ext = img.mimeType?.split('/')[1] || 'png'
   const a   = document.createElement('a')
-  a.href     = `data:${img.mimeType};base64,${img.base64}`
+  a.href     = img.url   // OSS URL 或 base64 dataUrl（降级）
   a.download = `gemini-gen-${img.id}.${ext}`
   a.click()
 }
