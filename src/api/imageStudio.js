@@ -3,6 +3,7 @@
 // 后端接口：POST /api/v1/imagen/generate（multipart/form-data，统一入口）
 
 import { useAuthStore } from '@/store/auth'
+import { TASK_BATCH_SIZE } from '@/store/generateQueue'
 
 export const BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api'
 
@@ -140,9 +141,9 @@ export async function generateWithReferenceImages({
 
 /**
  * 限并发地生成 count 张，每完成一张立即触发回调（流式展示效果）。
- * 最多同时跑 MAX_CONCURRENT 个请求，避免触发 API rate limit。
+ * 并发数跟随 TASK_BATCH_SIZE，保证批次内所有请求同时发出。
  */
-const MAX_CONCURRENT = 2
+const MAX_CONCURRENT = TASK_BATCH_SIZE
 
 export async function generateMultiple({
   model, files, prompt, aspectRatio, resolution, count = 1, onOneFinished,
