@@ -95,6 +95,40 @@ function parseImageResults(images = []) {
 // ── 核心 API ──────────────────────────────────────────────────────────────────
 
 /**
+ * 将参考图直传到 OSS，返回 OSS 路径列表（绕过后端，解决中国用户上传慢问题）
+ */
+async function uploadRefImagesToOss(files) {
+  // 1. 获取预签名 PUT URL
+  const fileInfos = files.map(f => ({
+    filename: f.name,
+    mimeType: f.type || 'image/jpeg',
+  }))
+  const presignRes = await fetch(`${BASE_URL}/v1/oss/presign-upload`, {
+    method:  'POST',
+    headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+    body:    JSON.stringify(fileInfos),
+  })
+  const presignJson = await presignRes.json()
+  if (!presignRes.ok || !presignJson.success) {
+    throw new Error(presignJson.message || '获取上传地址失败')
+  }
+  const uploadInfos = presignJson.data  // [{ ossPath, uploadUrl }]
+
+  // 2. 并发直传 OSS（PUT 请求，不经过后端）
+  await Promise.all(files.map((file, i) =>
+    fetch(uploadInfos[i].uploadUrl, {
+      method:  'PUT',
+      headers: { 'Content-Type': file.type || 'image/jpeg' },
+      body:    file,
+    }).then(r => {
+      if (!r.ok) throw new Error(`上传第 ${i + 1} 张参考图失败（${r.status}）`)
+    })
+  ))
+
+  return uploadInfos.map(u => u.ossPath)
+}
+
+/**
  * 生成图片（统一入口，与原版 generateWithReferenceImages 接口完全兼容）
  * 有参考图走图生图，无参考图走文生图
  *
@@ -116,9 +150,13 @@ export async function generateWithReferenceImages({
   if (files?.length > MAX_REFERENCE_IMAGES) throw new Error(`最多支持 ${MAX_REFERENCE_IMAGES} 张参考图`)
 
   const form = new FormData()
+
+  // 有参考图：先直传 OSS，把 OSS 路径传给后端（解决中国用户上传慢问题）
   if (files?.length) {
-    files.forEach(file => form.append('images', file))
+    const ossPaths = await uploadRefImagesToOss(files)
+    ossPaths.forEach(p => form.append('ossRefPaths', p))
   }
+
   if (prompt?.trim())  form.append('prompt', prompt.trim())
   if (model)           form.append('model', model)
   form.append('aspectRatio', aspectRatio)
