@@ -411,7 +411,7 @@ import { useRoute } from 'vue-router'
 
 // ── 状态 ──────────────────────────────────────────────────────────────────────
 const queueStore        = useGenerateQueueStore()
-const selectedModel     = ref('gemini-3.1-flash-image-preview')
+const selectedModel     = ref('poloai:gemini-3.1-flash-image-preview')
 const useOriginalImage  = ref(false)
 const currentModel   = computed(() => IMAGE_MODELS.find(m => m.id === selectedModel.value))
 
@@ -420,6 +420,11 @@ const priceConfig = ref([])
 
 function normalizeModel(modelId) {
   if (!modelId) return 'gemini-flash'
+  // 有 proxy 前缀时单独映射
+  if (modelId.includes(':')) {
+    const [proxy, id] = modelId.split(':')
+    if (proxy === 'poloai' && id.includes('flash-image-preview')) return 'gemini-flash-poloai'
+  }
   if (modelId === 'two-stage') return 'two-stage'
   if (modelId.startsWith('seedream')) return 'seedream'
   if (modelId.includes('pro-image')) return 'gemini-pro'
