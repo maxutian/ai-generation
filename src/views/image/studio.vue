@@ -12,9 +12,9 @@
           <div class="panel-head">
             <span class="panel-title">参考图片 <span class="optional-badge">选填</span></span>
             <div style="display:flex;align-items:center;gap:8px">
-              <!-- <el-tooltip content="关闭时自动压缩大图（>1MB 缩至 1536px），开启后保留原始文件" placement="top">
+              <el-tooltip content="关闭时自动压缩大图（>3MB 缩至 1536px），开启后保留原始文件" placement="top">
                 <el-checkbox v-model="useOriginalImage" size="small" style="--el-checkbox-font-size:12px">原图上传</el-checkbox>
-              </el-tooltip> -->
+              </el-tooltip>
               <el-tag size="small" :type="uploadedFiles.length >= MAX_REFERENCE_IMAGES ? 'danger' : 'info'">
                 {{ uploadedFiles.length }} / {{ MAX_REFERENCE_IMAGES }} 张
               </el-tag>
@@ -111,15 +111,16 @@
               </div>
             </div>
             <el-input
-              v-model="prompt" type="textarea" :rows="5" resize="none"
+              v-model="prompt" type="textarea" :rows="10"
+              resize="vertical"
               placeholder="描述你想生成的图片，例如：一只赛博朋克风格的猫坐在霓虹灯下..."
             />
-            <div class="prompt-tags">
+            <!-- <div class="prompt-tags">
               <el-tag
                 v-for="tag in promptTags" :key="tag" size="small"
                 class="prompt-tag" @click="appendTag(tag)"
               >{{ tag }}</el-tag>
-            </div>
+            </div> -->
           </div>
 
           <!-- 参数配置 -->
