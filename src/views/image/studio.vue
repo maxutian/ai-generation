@@ -161,8 +161,12 @@
             <el-icon><MagicStick /></el-icon>
             生成 {{ generateCount }} 张
           </el-button>
-          <div class="api-note">
-            点击生成即加入队列 · 完成一张立即展示
+          <div class="footer-meta">
+            <span v-if="totalCreditCost > 0" class="credit-cost">
+              消耗 <strong>{{ totalCreditCost }}</strong> 积分
+              （每张 {{ creditCostPerImage }}）
+            </span>
+            <span class="api-note">点击生成即加入队列 · 完成一张立即展示</span>
           </div>
         </div>
 
@@ -401,6 +405,7 @@ import {
 import { useGenerateQueueStore, MAX_QUEUE_SIZE, TASK_BATCH_SIZE, CANCEL_BATCH_SIZE } from '@/store/generateQueue'
 import { compressImage } from '@/utils/imageCompress'
 import { useImageTransferStore } from '@/store/imageTransfer'
+import { getPriceConfig } from '@/api/credits'
 import { onMounted, onActivated, onUnmounted, onDeactivated } from 'vue'
 import { useRoute } from 'vue-router'
 
@@ -409,6 +414,27 @@ const queueStore        = useGenerateQueueStore()
 const selectedModel     = ref('gemini-3.1-flash-image-preview')
 const useOriginalImage  = ref(false)
 const currentModel   = computed(() => IMAGE_MODELS.find(m => m.id === selectedModel.value))
+
+// ── 积分定价 ──────────────────────────────────────────────────────────────────
+const priceConfig = ref([])
+
+function normalizeModel(modelId) {
+  if (!modelId) return 'gemini-flash'
+  if (modelId === 'two-stage') return 'two-stage'
+  if (modelId.startsWith('seedream')) return 'seedream'
+  if (modelId.includes('pro-image')) return 'gemini-pro'
+  if (modelId.includes('2.5-flash-image')) return 'gemini-nano'
+  return 'gemini-flash'
+}
+
+const creditCostPerImage = computed(() => {
+  const modelKey = normalizeModel(selectedModel.value)
+  const resKey   = currentModel.value?.supportsRes ? resolution.value : '1K'
+  const config   = priceConfig.value.find(c => c.model === modelKey && c.resolution === resKey)
+  return config?.credits ?? 0
+})
+
+const totalCreditCost = computed(() => creditCostPerImage.value * generateCount.value)
 const uploadedFiles  = ref([])
 const results        = ref([])
 const lastDescription = ref('')
@@ -565,6 +591,7 @@ onMounted(() => {
     prompt.value = route.query.prompt
   }
   document.addEventListener('paste', handlePaste)
+  getPriceConfig().then(res => { priceConfig.value = res.data || [] })
 })
 
 // keep-alive 缓存激活时
@@ -887,6 +914,20 @@ const clearResults = () => {
 }
 .generate-btn:hover { opacity: .9; }
 
+.footer-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.credit-cost {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.credit-cost strong {
+  color: #f59e0b;
+  font-size: 14px;
+}
 .api-note {
   text-align: center;
   font-size: 11px; color: var(--text-placeholder);
