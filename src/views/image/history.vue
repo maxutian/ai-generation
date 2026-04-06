@@ -59,6 +59,9 @@
           <div class="record-header">
             <div class="record-meta">
               <span class="record-time">{{ formatTime(record.createdAt) }}</span>
+              <el-tag v-if="isAdmin && record.username" size="small" type="primary" class="record-user">
+                <span class="record-user-inner"><el-icon><User /></el-icon>{{ record.username }}</span>
+              </el-tag>
               <el-tag size="small" type="info" class="record-model">{{ record.model }}</el-tag>
               <el-tag size="small" type="success" v-if="record.aspectRatio">{{ record.aspectRatio }}</el-tag>
               <el-tag size="small" type="warning" v-if="record.resolution">{{ record.resolution }}</el-tag>
@@ -146,15 +149,18 @@
 defineOptions({ name: 'ImageHistory' })
 import { ref, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
-import { Clock, ArrowRight, ZoomIn, ChatLineRound, Refresh } from '@element-plus/icons-vue'
+import { Clock, ArrowRight, ZoomIn, ChatLineRound, Refresh, User } from '@element-plus/icons-vue'
 import { useRouter } from 'vue-router'
 import { getImageHistory } from '@/api/imageHistory'
 import { IMAGE_MODELS } from '@/api/imageStudio'
 import { useImageTransferStore } from '@/store/imageTransfer'
+import { useAuthStore } from '@/store/auth'
 import { compressImage } from '@/utils/imageCompress'
 
 const router        = useRouter()
 const transferStore = useImageTransferStore()
+const authStore     = useAuthStore()
+const isAdmin       = computed(() => authStore.roles?.includes('admin'))
 
 // ── 状态 ──────────────────────────────────────────────────────────────────────
 const list           = ref([])
@@ -302,6 +308,7 @@ onMounted(fetchList)
 .record-header { display: flex; align-items: center; justify-content: space-between; }
 .record-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .record-time { font-size: 13px; color: #64748b; font-weight: 500; }
+.record-user-inner { display: inline-flex; align-items: center; gap: 3px; }
 .record-model { font-family: monospace; }
 
 .record-prompt {
