@@ -38,21 +38,30 @@
 
           <div v-if="uploadedFiles.length" class="uploaded-list">
             <div class="uploaded-grid">
-              <div
-                v-for="(file, idx) in uploadedFiles" :key="file.uid"
-                class="upload-thumb"
+              <draggable
+                v-model="uploadedFiles"
+                item-key="uid"
+                tag="div"
+                class="drag-wrapper"
+                :animation="150"
+                ghost-class="drag-ghost"
+                chosen-class="drag-chosen"
               >
-                <el-image
-                  :src="file.preview"
-                  :preview-src-list="uploadedFiles.map(f => f.preview)"
-                  :initial-index="idx"
-                  fit="cover"
-                  preview-teleported
-                  style="width:100%;height:100%;display:block"
-                />
-                <div class="thumb-index">{{ idx + 1 }}</div>
-                <el-icon class="thumb-remove" @click.stop="removeFile(idx)"><Close /></el-icon>
-              </div>
+                <template #item="{ element: file, index: idx }">
+                  <div class="upload-thumb">
+                    <el-image
+                      :src="file.preview"
+                      :preview-src-list="uploadedFiles.map(f => f.preview)"
+                      :initial-index="idx"
+                      fit="cover"
+                      preview-teleported
+                      style="width:100%;height:100%;display:block"
+                    />
+                    <div class="thumb-index">{{ idx + 1 }}</div>
+                    <el-icon class="thumb-remove" @click.stop="removeFile(idx)"><Close /></el-icon>
+                  </div>
+                </template>
+              </draggable>
               <el-upload
                 v-if="uploadedFiles.length < MAX_REFERENCE_IMAGES"
                 class="upload-add-btn" multiple :auto-upload="false"
@@ -391,6 +400,7 @@
 <script setup>
 defineOptions({ name: 'ImageStudio' })
 import { ref, computed } from 'vue'
+import draggable from 'vuedraggable'
 import { ElMessage } from 'element-plus'
 import {
   MagicStick, UploadFilled, Download, Delete,
@@ -816,10 +826,22 @@ const clearResults = () => {
   grid-template-columns: repeat(4, 1fr);
   gap: 6px;
 }
+.drag-wrapper {
+  display: contents; /* 让子元素直接参与父 grid 布局 */
+}
 .upload-thumb {
   position: relative; aspect-ratio: 1;
   border-radius: var(--radius-sm);
   overflow: hidden; background: var(--card-border);
+  cursor: grab;
+}
+.upload-thumb:active { cursor: grabbing; }
+.drag-ghost {
+  opacity: 0.35;
+}
+.drag-chosen {
+  opacity: 0.8;
+  box-shadow: 0 0 0 2px var(--color-primary);
 }
 .thumb-index {
   position: absolute; top: 3px; left: 3px;
