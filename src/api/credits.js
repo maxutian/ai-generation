@@ -31,6 +31,10 @@ export function adminGetAllBalances() {
   return request({ url: '/v1/credit/admin/balances', method: 'get' })
 }
 
+export function adminAdjustCredits(data) {
+  return request({ url: '/v1/credit/admin/adjust', method: 'post', data })
+}
+
 export function adminUpdatePriceConfig(id, data) {
   return request({ url: `/v1/credit/admin/price-config/${id}`, method: 'put', data })
 }

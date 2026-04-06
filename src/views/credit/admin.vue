@@ -29,9 +29,10 @@
                 </el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="100" align="center">
+            <el-table-column label="操作" width="160" align="center">
               <template #default="{ row }">
                 <el-button type="primary" size="small" @click="openRecharge(row)">充值</el-button>
+                <el-button type="warning" size="small" @click="openAdjust(row)">调整</el-button>
               </template>
             </el-table-column>
           </el-table>
@@ -130,6 +131,41 @@
       </el-table>
     </el-card>
 
+    <!-- 调整积分弹窗 -->
+    <el-dialog v-model="adjustVisible" title="调整积分" width="400px">
+      <el-form :model="adjustForm" label-width="80px">
+        <el-form-item label="用户">
+          <span>{{ adjustForm.username }}（{{ adjustForm.nickname }}）</span>
+        </el-form-item>
+        <el-form-item label="当前余额">
+          <el-tag type="warning">{{ adjustForm.currentBalance }}</el-tag>
+        </el-form-item>
+        <el-form-item label="调整数量">
+          <el-input-number
+            v-model="adjustForm.amount"
+            :min="-99999"
+            :max="99999"
+            style="width: 160px;"
+          />
+          <span style="margin-left:8px; color:#999; font-size:12px;">正数增加，负数扣减</span>
+        </el-form-item>
+        <el-form-item label="调整后">
+          <el-tag :type="adjustForm.currentBalance + adjustForm.amount >= 0 ? 'success' : 'danger'">
+            {{ adjustForm.currentBalance + adjustForm.amount }}
+          </el-tag>
+        </el-form-item>
+        <el-form-item label="备注">
+          <el-input v-model="adjustForm.description" placeholder="调整说明（可选）" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="adjustVisible = false">取消</el-button>
+        <el-button type="primary" :loading="adjustLoading" @click="submitAdjust">
+          确认调整
+        </el-button>
+      </template>
+    </el-dialog>
+
     <!-- 充值弹窗 -->
     <el-dialog v-model="rechargeVisible" title="充值积分" width="400px">
       <el-form :model="rechargeForm" label-width="80px">
@@ -165,7 +201,7 @@
 defineOptions({ name: 'CreditAdmin' })
 import { ref, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
-import { adminGetAllBalances, adminRecharge, getPriceConfig, adminUpdatePriceConfig, adminGetAbnormalOperations, adminManualRefund } from '@/api/credits'
+import { adminGetAllBalances, adminRecharge, adminAdjustCredits, getPriceConfig, adminUpdatePriceConfig, adminGetAbnormalOperations, adminManualRefund } from '@/api/credits'
 import { getUserList } from '@/api/user'
 
 const balanceList    = ref([])
@@ -180,6 +216,13 @@ const rechargeLoading = ref(false)
 const rechargeForm    = ref({
   userId: null, username: '', nickname: '', currentBalance: 0,
   amount: 100, description: '管理员充值',
+})
+
+const adjustVisible = ref(false)
+const adjustLoading = ref(false)
+const adjustForm    = ref({
+  userId: null, username: '', nickname: '', currentBalance: 0,
+  amount: 0, description: '管理员调整',
 })
 
 async function loadBalances() {
@@ -221,6 +264,49 @@ function openRecharge(row) {
     description: '管理员充值',
   }
   rechargeVisible.value = true
+}
+
+function openAdjust(row) {
+  const user = userMap.value[row.userId] || {}
+  adjustForm.value = {
+    userId: row.userId,
+    username: user.username || String(row.userId),
+    nickname: user.nickname || '',
+    currentBalance: row.balance,
+    amount: 0,
+    description: '管理员调整',
+  }
+  adjustVisible.value = true
+}
+
+async function submitAdjust() {
+  if (!Number.isInteger(adjustForm.value.amount)) {
+    ElMessage.warning('请输入有效的整数')
+    return
+  }
+  if (adjustForm.value.amount === 0) {
+    ElMessage.warning('调整数量不能为 0')
+    return
+  }
+  if (adjustForm.value.currentBalance + adjustForm.value.amount < 0) {
+    ElMessage.warning('调整后余额不能为负数')
+    return
+  }
+  adjustLoading.value = true
+  try {
+    await adminAdjustCredits({
+      userId:      adjustForm.value.userId,
+      amount:      adjustForm.value.amount,
+      description: adjustForm.value.description || '管理员调整',
+    })
+    ElMessage.success('调整成功')
+    adjustVisible.value = false
+    loadBalances()
+  } catch (e) {
+    ElMessage.error(e.message || '调整失败')
+  } finally {
+    adjustLoading.value = false
+  }
 }
 
 async function submitRecharge() {
