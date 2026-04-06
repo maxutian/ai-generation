@@ -327,6 +327,11 @@
                         <el-icon><ZoomIn /></el-icon>
                       </button>
                     </el-tooltip>
+                    <el-tooltip content="继续编辑">
+                      <button class="ov-btn ov-btn--edit" @click.stop="openEditDialog(img)">
+                        <el-icon><EditPen /></el-icon>
+                      </button>
+                    </el-tooltip>
                     <el-tooltip content="下载">
                       <button class="ov-btn" @click.stop="downloadOne(img)">
                         <el-icon><Download /></el-icon>
@@ -394,21 +399,151 @@
       :initial-index="previewIndex"
       @close="previewVisible = false"
     />
+
+    <!-- 多轮编辑弹窗（Gemini 风格） -->
+    <el-dialog
+      v-model="editDialogVisible"
+      width="85vw"
+      :close-on-click-modal="false"
+      destroy-on-close
+      class="edit-dialog-v2"
+    >
+      <template #header>
+        <div class="edit-dlg-header">
+          <span class="edit-dlg-title">图片编辑</span>
+          <div class="edit-dlg-settings">
+            <el-select v-model="editModel" size="small" style="width:160px">
+              <el-option v-for="m in IMAGE_MODELS" :key="m.id" :label="m.name" :value="m.id" />
+            </el-select>
+            <el-select
+              v-if="IMAGE_MODELS.find(m=>m.id===editModel)?.supportsRes"
+              v-model="editResolution" size="small" style="width:72px"
+            >
+              <el-option v-for="r in RESOLUTIONS" :key="r" :label="r" :value="r" />
+            </el-select>
+          </div>
+        </div>
+      </template>
+
+      <!-- 消息流 -->
+      <div class="edit-feed-v2" ref="editHistoryRef">
+        <div class="edit-content-col">
+          <template v-for="(turn, idx) in editHistory" :key="idx">
+
+            <!-- AI 图片卡 -->
+            <div v-if="turn.role === 'model'" class="edit-turn-model" :class="{ 'edit-turn-model--latest': idx === editHistory.length - 1 && !editLoading }">
+              <div class="edit-img-wrap">
+                <img :src="turn.url" class="edit-img-main" @click="previewEditImage(turn.url)" />
+                <div class="edit-img-actions">
+                  <el-button size="small" plain @click="setCurrentEditBase(idx)">
+                    <el-icon><RefreshRight /></el-icon>
+                    基于此版本
+                  </el-button>
+                  <el-button size="small" plain @click="downloadEditResult(turn)">
+                    <el-icon><Download /></el-icon>
+                    下载
+                  </el-button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 用户文字 -->
+            <div v-else class="edit-turn-user">
+              <div class="edit-user-block">
+                <div v-if="turn.attachPreviews?.length" class="edit-user-attach">
+                  <img v-for="(src, ai) in turn.attachPreviews" :key="ai" :src="src" class="edit-user-attach-img" />
+                </div>
+                <span class="edit-user-chip">{{ turn.text }}</span>
+              </div>
+            </div>
+
+          </template>
+
+          <!-- 生成中 -->
+          <div v-if="editLoading" class="edit-turn-model">
+            <div class="edit-img-wrap edit-img-loading">
+              <div class="edit-loading-inner">
+                <div class="edit-spinner-ring"></div>
+                <p class="edit-loading-text">生成中，请稍候…</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 底部输入 -->
+      <div class="edit-input-v2">
+        <div class="edit-input-box">
+          <!-- 附件缩略图 -->
+          <div v-if="editFiles.length" class="edit-attach-list">
+            <div v-for="(f, i) in editFiles" :key="f.uid" class="edit-attach-thumb">
+              <img :src="f.preview" />
+              <button class="edit-attach-remove" @click="editFiles.splice(i, 1)">
+                <el-icon><Close /></el-icon>
+              </button>
+            </div>
+          </div>
+          <el-input
+            v-model="editPrompt"
+            type="textarea"
+            :autosize="{ minRows: 1, maxRows: 5 }"
+            placeholder="描述你想要的修改，Ctrl+Enter 发送"
+            :disabled="editLoading"
+            @keydown.ctrl.enter="submitEdit"
+            class="edit-textarea"
+          />
+          <div class="edit-input-row">
+            <input
+              ref="editFileInputRef"
+              type="file" multiple accept="image/*"
+              style="display:none"
+              @change="handleEditFileSelect"
+            />
+            <el-tooltip content="附加参考图（最多4张）" placement="top">
+              <button
+                type="button"
+                class="edit-attach-btn"
+                :disabled="editFiles.length >= 4 || editLoading"
+                @click="editFileInputRef.click()"
+              >
+                <el-icon><Plus /></el-icon>
+              </button>
+            </el-tooltip>
+            <span class="edit-input-spacer" />
+            <span v-if="editCreditCost > 0" class="edit-credit-tip">
+              每次编辑消耗 <strong>{{ editCreditCost }}</strong> 积分
+            </span>
+            <el-button
+              type="primary"
+              :loading="editLoading"
+              :disabled="!editPrompt.trim()"
+              @click="submitEdit"
+              class="edit-send-btn-v2"
+            >
+              <el-icon v-if="!editLoading"><Promotion /></el-icon>
+              发送
+            </el-button>
+          </div>
+        </div>
+      </div>
+    </el-dialog>
+
   </div>
 </template>
 
 <script setup>
 defineOptions({ name: 'ImageStudio' })
-import { ref, computed } from 'vue'
+import { ref, computed, nextTick } from 'vue'
 import draggable from 'vuedraggable'
 import { ElMessage } from 'element-plus'
 import {
   MagicStick, UploadFilled, Download, Delete,
   Plus, Close, Loading, Picture, ZoomIn,
-  SuccessFilled, CircleCloseFilled, Clock
+  SuccessFilled, CircleCloseFilled, Clock, EditPen,
+  RefreshRight, Promotion
 } from '@element-plus/icons-vue'
 import {
-  generateMultiple, downloadImage,
+  generateMultiple, downloadImage, editImage,
   MAX_REFERENCE_IMAGES, RESOLUTIONS, ASPECT_RATIOS, IMAGE_MODELS,
   BASE_URL, getAuthHeaders
 } from '@/api/imageStudio'
@@ -705,6 +840,121 @@ const clearResults = () => {
   results.value.forEach(img => URL.revokeObjectURL(img.url))
   results.value = []
   lastDescription.value = ''
+}
+
+// ── 多轮编辑 ─────────────────────────────────────────────────────────────────
+const editDialogVisible = ref(false)
+const editHistory       = ref([])   // [{role:'user'|'model', text?, url?, ossPath?, mimeType?}]
+const editPrompt        = ref('')
+const editLoading       = ref(false)
+const editModel         = ref('')
+const editResolution    = ref('1K')
+const editAspectRatio   = ref('1:1')
+const editHistoryRef    = ref(null)
+const editFiles         = ref([])   // 本轮新参考图
+const editFileInputRef  = ref(null)
+
+const currentEditImageUrl = computed(() => {
+  const modelTurns = editHistory.value.filter(t => t.role === 'model')
+  return modelTurns.length ? modelTurns[modelTurns.length - 1].url : ''
+})
+
+const editCreditCost = computed(() => {
+  const modelKey = normalizeModel(editModel.value)
+  const supportsRes = IMAGE_MODELS.find(m => m.id === editModel.value)?.supportsRes ?? true
+  const resKey = supportsRes ? editResolution.value : '1K'
+  const config = priceConfig.value.find(c => c.model === modelKey && c.resolution === resKey)
+  return config?.credits ?? 0
+})
+
+function openEditDialog(img) {
+  editHistory.value   = [{ role: 'model', url: img.url, ossPath: img.ossPath, mimeType: img.mimeType || 'image/png', thoughtSignature: img.thoughtSignature || null }]
+  editPrompt.value    = ''
+  editFiles.value     = []
+  editModel.value     = selectedModel.value
+  editResolution.value = resolution.value
+  editAspectRatio.value = aspectRatio.value
+  editDialogVisible.value = true
+}
+
+function setCurrentEditBase(idx) {
+  // 截断到选中的 model 轮，从该版本继续编辑
+  editHistory.value = editHistory.value.slice(0, idx + 1)
+}
+
+async function submitEdit() {
+  if (!editPrompt.value.trim() || editLoading.value) return
+
+  const prompt = editPrompt.value.trim()
+  const filesToSend = editFiles.value.map(f => f.raw)
+  const filePreviews = editFiles.value.map(f => f.preview)
+
+  // 构建发送给后端的 history（不含本轮）
+  const historyToSend = editHistory.value.map(t =>
+    t.role === 'model'
+      ? { role: 'model', ossPath: t.ossPath, mimeType: t.mimeType, thoughtSignature: t.thoughtSignature }
+      : { role: 'user',  text: t.text }
+  )
+
+  // 本地先追加用户 turn（乐观更新，含附图预览）
+  editHistory.value.push({ role: 'user', text: prompt, attachPreviews: filePreviews.length ? [...filePreviews] : null })
+  editPrompt.value = ''
+  editFiles.value  = []
+  editLoading.value = true
+
+  try {
+    const supportsRes = IMAGE_MODELS.find(m => m.id === editModel.value)?.supportsRes ?? true
+    const result = await editImage({
+      history:     historyToSend,
+      prompt,
+      model:       editModel.value,
+      aspectRatio: editAspectRatio.value,
+      resolution:  supportsRes ? editResolution.value : '1K',
+      files:       filesToSend.length ? filesToSend : undefined,
+    })
+
+    const img = result.images?.[0]
+    if (img) {
+      editHistory.value.push({ role: 'model', url: img.url, ossPath: img.ossPath, mimeType: img.mimeType, thoughtSignature: img.thoughtSignature || null })
+    }
+
+    await nextTick()
+    if (editHistoryRef.value) editHistoryRef.value.scrollTop = editHistoryRef.value.scrollHeight
+  } catch (e) {
+    editHistory.value.pop()   // 回滚乐观更新的用户 turn
+    editPrompt.value = prompt
+    editFiles.value  = filesToSend.map((raw, i) => ({ raw, preview: filePreviews[i], uid: Date.now() + i }))
+    ElMessage.error(e.message || '编辑失败')
+  } finally {
+    editLoading.value = false
+  }
+}
+
+function previewEditImage(url) {
+  previewUrlList.value = [url]
+  previewIndex.value   = 0
+  previewVisible.value = true
+}
+
+function downloadEditResult(turn) {
+  const ext = turn.mimeType?.split('/')[1] || 'png'
+  const a = document.createElement('a')
+  a.href = turn.url
+  a.download = `edit-${Date.now()}.${ext}`
+  a.click()
+}
+
+function handleEditFileSelect(e) {
+  const files = Array.from(e.target.files || [])
+  for (const file of files) {
+    if (editFiles.value.length >= 4) break
+    editFiles.value.push({
+      uid:     Date.now() + Math.random(),
+      raw:     file,
+      preview: URL.createObjectURL(file),
+    })
+  }
+  e.target.value = ''  // 允许重复选同一文件
 }
 </script>
 
@@ -1096,6 +1346,261 @@ const clearResults = () => {
 .ov-btn--danger:hover {
   background: rgba(239, 68, 68, 0.5);
   border-color: #fca5a5;
+}
+.ov-btn--edit:hover {
+  background: rgba(99, 102, 241, 0.5);
+  border-color: #a5b4fc;
+}
+
+/* ── 多轮编辑弹窗（Gemini 风格） ─────────────────────────────────────────── */
+:deep(.edit-dialog-v2) {
+  max-width: 1000px;
+  border-radius: 16px !important;
+  overflow: hidden;
+}
+:deep(.edit-dialog-v2 .el-dialog__header) {
+  padding: 16px 20px 14px;
+  border-bottom: 1px solid var(--card-border);
+  margin: 0;
+}
+:deep(.edit-dialog-v2 .el-dialog__body) {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  height: 78vh;
+  overflow: hidden;
+}
+
+/* 自定义 header */
+.edit-dlg-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+}
+.edit-dlg-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.edit-dlg-settings {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 消息流 */
+.edit-feed-v2 {
+  flex: 1;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #e2e8f0 transparent;
+  padding: 28px 20px 16px;
+}
+.edit-feed-v2::-webkit-scrollbar { width: 4px; }
+.edit-feed-v2::-webkit-scrollbar-track { background: transparent; }
+.edit-feed-v2::-webkit-scrollbar-thumb { background: #e2e8f0; border-radius: 4px; }
+
+/* 内容列：居中单栏 */
+.edit-content-col {
+  max-width: 680px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+/* AI 图片轮 */
+.edit-turn-model {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+.edit-turn-model--latest .edit-img-wrap {
+  box-shadow: 0 0 0 2px var(--color-primary), 0 8px 32px rgba(99,102,241,0.15);
+}
+
+.edit-img-wrap {
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid var(--card-border);
+  background: #0e0e0e;
+  transition: box-shadow 0.2s;
+}
+.edit-img-main {
+  width: 100%;
+  display: block;
+  max-height: 520px;
+  object-fit: contain;
+  cursor: zoom-in;
+  transition: opacity 0.15s;
+}
+.edit-img-main:hover { opacity: 0.92; }
+.edit-img-actions {
+  display: flex;
+  gap: 8px;
+  padding: 10px 14px;
+  background: var(--card-bg);
+  border-top: 1px solid var(--card-border);
+}
+
+/* 加载状态 */
+.edit-img-loading {
+  background: var(--page-bg);
+  min-height: 200px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.edit-loading-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 40px;
+}
+.edit-spinner-ring {
+  width: 40px; height: 40px;
+  border-radius: 50%;
+  border: 3px solid #e0f2fe;
+  border-top-color: var(--brand-accent);
+  animation: spin 1s linear infinite;
+}
+.edit-loading-text {
+  font-size: 13px;
+  color: var(--text-placeholder);
+  margin: 0;
+}
+
+/* 用户文字轮 */
+.edit-turn-user {
+  display: flex;
+  justify-content: flex-end;
+}
+.edit-user-chip {
+  display: inline-block;
+  background: var(--page-bg);
+  border: 1px solid var(--card-border);
+  border-radius: 20px;
+  padding: 8px 16px;
+  font-size: 13px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+  word-break: break-word;
+}
+
+/* 底部输入 */
+.edit-input-v2 {
+  flex-shrink: 0;
+  padding: 14px 20px 18px;
+  background: var(--card-bg);
+  border-top: 1px solid var(--card-border);
+}
+.edit-input-box {
+  max-width: 680px;
+  margin: 0 auto;
+  background: var(--page-bg);
+  border: 1px solid var(--card-border);
+  border-radius: 14px;
+  padding: 12px 14px 10px;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.edit-input-box:focus-within {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 2px rgba(99,102,241,0.10);
+}
+:deep(.edit-textarea .el-textarea__inner) {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+  font-size: 14px;
+  resize: none;
+  min-height: 28px !important;
+}
+.edit-input-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 8px;
+}
+.edit-credit-tip {
+  font-size: 11px;
+  color: var(--text-placeholder);
+  flex: 1;
+}
+.edit-credit-tip strong { color: #f59e0b; }
+.edit-input-spacer { flex: 1; }
+.edit-send-btn-v2 {
+  border-radius: 10px;
+  padding: 6px 16px;
+  font-size: 13px;
+}
+
+/* 附件区 */
+.edit-attach-list {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.edit-attach-thumb {
+  position: relative;
+  width: 56px; height: 56px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--card-border);
+}
+.edit-attach-thumb img {
+  width: 100%; height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.edit-attach-remove {
+  position: absolute; top: 2px; right: 2px;
+  background: rgba(0,0,0,.5); color: #fff;
+  border: none; border-radius: 50%;
+  width: 16px; height: 16px;
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer; font-size: 9px; padding: 0;
+}
+.edit-attach-remove:hover { background: var(--color-danger); }
+.edit-attach-btn {
+  width: 32px; height: 32px;
+  border: 1.5px dashed var(--card-border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-placeholder);
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer; font-size: 16px;
+  transition: all 0.15s;
+}
+.edit-attach-btn:hover:not(:disabled) {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+.edit-attach-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+/* 用户 turn 带附件 */
+.edit-user-block {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  max-width: 85%;
+}
+.edit-user-attach {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.edit-user-attach-img {
+  width: 52px; height: 52px;
+  border-radius: 8px;
+  object-fit: cover;
+  border: 1px solid rgba(255,255,255,0.2);
 }
 
 .overlay-desc {

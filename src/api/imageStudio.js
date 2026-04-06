@@ -95,10 +95,12 @@ async function handleResponse(res) {
 
 function parseImageResults(images = []) {
   return images.map(img => ({
-    id:       `result-${Date.now()}-${img.index}`,
-    url:      img.ossUrl || img.dataUrl,  // 优先用 OSS URL，降级用 base64（OSS 上传失败时）
-    mimeType: img.mimeType,
-    base64:   img.base64Data,
+    id:             `result-${Date.now()}-${img.index}`,
+    url:            img.ossUrl || img.dataUrl,
+    ossPath:        img.ossPath        || null,
+    thoughtSignature: img.thoughtSignature || null,  // 多轮编辑必须原样带回
+    mimeType:       img.mimeType,
+    base64:         img.base64Data,
   }))
 }
 
@@ -232,7 +234,38 @@ export async function generateMultiple({
 export function downloadImage(img) {
   const ext = img.mimeType?.split('/')[1] || 'png'
   const a   = document.createElement('a')
-  a.href     = img.url   // OSS URL 或 base64 dataUrl（降级）
+  a.href     = img.url
   a.download = `gemini-gen-${img.id}.${ext}`
   a.click()
+}
+
+/**
+ * 多轮图片编辑
+ * @param {Object}   params
+ * @param {Array}    params.history      - 历史 turns [{role, text?, ossPath?, mimeType?}]
+ * @param {string}   params.prompt       - 本轮编辑指令
+ * @param {string}   [params.model]
+ * @param {string}   [params.aspectRatio]
+ * @param {string}   [params.resolution]
+ */
+export async function editImage({ history, prompt, model, aspectRatio = '1:1', resolution = '1K', files } = {}) {
+  if (!prompt?.trim()) throw new Error('请输入编辑指令')
+
+  let ossRefPaths = []
+  if (files?.length) {
+    ossRefPaths = await uploadRefImagesToOss(files)
+  }
+
+  const res = await fetch(`${BASE_URL}/v1/imagen/edit`, {
+    method:  'POST',
+    headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+    body:    JSON.stringify({ history, prompt, model, aspectRatio, resolution, ossRefPaths }),
+  })
+
+  const data = await handleResponse(res)
+  return {
+    images:      parseImageResults(data.images),
+    description: data.description || '',
+    model:       data.model,
+  }
 }
