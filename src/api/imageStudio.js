@@ -40,6 +40,16 @@ export const IMAGE_MODELS = [
     supportsRes: true,
     tag:         '直连',
   },
+  {
+    id:          'comfly:gemini-3.1-flash-image-preview',
+    name:        'Nano Banana 2 实验室',
+    desc:        '实验室代理',
+    speed:       '~25s',
+    quality:     3,
+    supportsRes: true,
+    tag:         '实验室',
+    lab:         true,
+  },
   // 以下模型暂时禁用，后端保留支持
   // {
   //   id:          'gemini-3-pro-image-preview',

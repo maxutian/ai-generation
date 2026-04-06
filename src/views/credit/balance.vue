@@ -34,12 +34,12 @@
       <el-button :icon="Refresh" :loading="refreshing" @click="handleRefresh">刷新数据</el-button>
     </div>
 
-    <!-- 消耗积分说明 -->
+    <!-- 消耗积分说明
     <el-card class="price-card" style="margin-bottom: 20px;">
       <template #header>
         <span style="font-weight:600;">积分消耗说明</span>
       </template>
-      <el-table :data="priceList" stripe size="small">
+      <el-table :data="visiblePrices" stripe size="small">
         <el-table-column prop="description" label="操作类型" />
         <el-table-column prop="resolution" label="分辨率" width="80" align="center" />
         <el-table-column prop="credits" label="消耗积分" width="100" align="center">
@@ -48,7 +48,7 @@
           </template>
         </el-table-column>
       </el-table>
-    </el-card>
+    </el-card> -->
 
     <!-- 流水记录 -->
     <el-card>
@@ -95,7 +95,7 @@
 
 <script setup>
 defineOptions({ name: 'CreditBalance' })
-import { ref, onMounted, onActivated } from 'vue'
+import { ref, computed, onMounted, onActivated } from 'vue'
 import { Refresh } from '@element-plus/icons-vue'
 import { getBalance, getTransactions, getPriceConfig } from '@/api/credits'
 import { useAuthStore } from '@/store/auth'
@@ -107,6 +107,10 @@ const totalConsumed  = ref(0)
 const totalRecharged = ref(0)
 const transactions   = ref([])
 const priceList      = ref([])
+const isAdmin        = computed(() => authStore.roles?.includes('admin'))
+const visiblePrices  = computed(() =>
+  priceList.value.filter(c => isAdmin.value || c.model !== 'gemini-flash-comfly')
+)
 const loading        = ref(false)
 const refreshing     = ref(false)
 const page           = ref(1)

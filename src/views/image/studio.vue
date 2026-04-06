@@ -80,7 +80,7 @@
             <div class="form-label">模型</div>
             <el-select v-model="selectedModel" style="width:100%">
               <el-option
-                v-for="m in IMAGE_MODELS" :key="m.id"
+                v-for="m in availableModels" :key="m.id"
                 :label="m.name" :value="m.id"
               >
                 <div class="model-select-option">
@@ -416,10 +416,10 @@
           <span class="edit-dlg-title">图片编辑</span>
           <div class="edit-dlg-settings">
             <el-select v-model="editModel" size="small" style="width:160px">
-              <el-option v-for="m in IMAGE_MODELS" :key="m.id" :label="m.name" :value="m.id" />
+              <el-option v-for="m in availableModels" :key="m.id" :label="m.name" :value="m.id" />
             </el-select>
             <el-select
-              v-if="IMAGE_MODELS.find(m=>m.id===editModel)?.supportsRes"
+              v-if="availableModels.find(m=>m.id===editModel)?.supportsRes"
               v-model="editResolution" size="small" style="width:72px"
             >
               <el-option v-for="r in RESOLUTIONS" :key="r" :label="r" :value="r" />
@@ -553,12 +553,16 @@ import {
 import { useGenerateQueueStore, MAX_QUEUE_SIZE, TASK_BATCH_SIZE, CANCEL_BATCH_SIZE } from '@/store/generateQueue'
 import { compressImage } from '@/utils/imageCompress'
 import { useImageTransferStore } from '@/store/imageTransfer'
+import { useAuthStore } from '@/store/auth'
 import { getPriceConfig } from '@/api/credits'
 import { onMounted, onActivated, onUnmounted, onDeactivated } from 'vue'
 import { useRoute } from 'vue-router'
 
 // ── 状态 ──────────────────────────────────────────────────────────────────────
 const queueStore        = useGenerateQueueStore()
+const authStore         = useAuthStore()
+const isAdmin           = computed(() => authStore.roles?.includes('admin'))
+const availableModels   = computed(() => IMAGE_MODELS.filter(m => !m.lab || isAdmin.value))
 const selectedModel     = ref('poloai:gemini-3.1-flash-image-preview')
 const useOriginalImage  = ref(false)
 const currentModel   = computed(() => IMAGE_MODELS.find(m => m.id === selectedModel.value))
@@ -572,6 +576,7 @@ function normalizeModel(modelId) {
   if (modelId.includes(':')) {
     const [proxy, id] = modelId.split(':')
     if (proxy === 'poloai' && id.includes('flash-image-preview')) return 'gemini-flash-poloai'
+    if (proxy === 'comfly' && id.includes('flash-image-preview')) return 'gemini-flash-comfly'
   }
   if (modelId === 'two-stage') return 'two-stage'
   if (modelId.startsWith('seedream')) return 'seedream'
@@ -1138,10 +1143,12 @@ function handleEditFileSelect(e) {
   border-radius: var(--radius-sm); letter-spacing: .3px;
 }
 .tag-推荐 { background: #dbeafe; color: #1d4ed8; }
+.tag-直连 { background: #dcfce7; color: #166534; }
 .tag-最强 { background: #fce7f3; color: #9d174d; }
 .tag-极速 { background: #d1fae5; color: #065f46; }
 .tag-构图 { background: #fef3c7; color: #92400e; }
 .tag-专业 { background: #ede9fe; color: #5b21b6; }
+.tag-实验室 { background: linear-gradient(135deg, #fde68a, #fca5a5); color: #92400e; }
 .model-stars { font-size: 11px; color: #f59e0b; letter-spacing: 1px; }
 .model-selected-tip {
   font-size: 11px; color: var(--text-muted);
