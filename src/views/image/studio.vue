@@ -254,18 +254,20 @@
               <template #reference>
                 <el-button size="small" type="warning" plain class="queue-badge-btn">
                   <el-icon class="spin"><Loading /></el-icon>
-                  {{ queueStore.pendingTasks.reduce((s, t) => s + t.count, 0) + (queueStore.runningTask ? Math.max(0, queueStore.runningTask.count - queueStore.runningTask.doneCount) : 0) }} 张排队中
+                  {{ queueStore.activeSlots + queueStore.pendingTasks.reduce((s, t) => s + t.count, 0) }} 张排队中
                 </el-button>
               </template>
               <div class="queue-popover-inner">
-                <div
-                  v-for="i in (queueStore.runningTask ? Math.max(0, queueStore.runningTask.count - queueStore.runningTask.doneCount) : 0)"
-                  :key="`running-${i}`"
-                  class="queue-popover-item"
-                >
-                  <el-icon class="spin qpi-running"><Loading /></el-icon>
-                  <span class="qpi-prompt">{{ queueStore.runningTask.prompt || '（纯图生图）' }}</span>
-                </div>
+                <template v-for="task in queueStore.runningTasks" :key="task.id">
+                  <div
+                    v-for="i in (task.startedCount - task.doneCount)"
+                    :key="`running-${task.id}-${i}`"
+                    class="queue-popover-item"
+                  >
+                    <el-icon class="spin qpi-running"><Loading /></el-icon>
+                    <span class="qpi-prompt">{{ task.prompt || '（纯图生图）' }}</span>
+                  </div>
+                </template>
                 <template v-for="task in queueStore.pendingTasks" :key="task.id">
                   <div
                     v-for="i in task.count" :key="`${task.id}-${i}`"
@@ -279,7 +281,7 @@
                     >取消{{ CANCEL_BATCH_SIZE > 1 ? `(${CANCEL_BATCH_SIZE}张)` : '' }}</el-button>
                   </div>
                 </template>
-                <div v-if="queueStore.pendingTasks.length > 1" class="queue-popover-footer">
+                <div v-if="queueStore.pendingTasks.length > 0" class="queue-popover-footer">
                   <el-button
                     size="small" plain type="danger"
                     @click="[...queueStore.pendingTasks].forEach(t => queueStore.cancel(t.id))"
@@ -351,7 +353,7 @@
 
           <!-- Running 骨架卡片 -->
           <div
-            v-for="i in (queueStore.runningTask ? Math.max(0, queueStore.runningTask.count - queueStore.runningTask.doneCount) : 0)"
+            v-for="i in queueStore.activeSlots"
             :key="`running-${i}`"
             class="result-card result-card--loading"
           >
@@ -364,17 +366,17 @@
             </div>
           </div>
 
-          <!-- Pending 卡片 -->
-          <template v-for="task in queueStore.pendingTasks" :key="task.id">
+          <!-- Pending 卡片（含 running 任务中尚未开始的图片） -->
+          <template v-for="task in [...queueStore.runningTasks, ...queueStore.pendingTasks]" :key="task.id">
             <div
-              v-for="i in task.count" :key="`${task.id}-${i}`"
+              v-for="i in (task.count - task.startedCount)" :key="`${task.id}-pending-${i}`"
               class="result-card result-card--pending"
             >
               <div class="pending-body">
                 <el-icon class="pending-clock"><Clock /></el-icon>
                 <p class="skeleton-text">排队中</p>
               </div>
-              <div class="pending-cancel">
+              <div class="pending-cancel" v-if="task.status === 'pending'">
                 <el-button size="small" type="danger" plain @click="queueStore.cancelBatch(task.id)">
                   取消{{ CANCEL_BATCH_SIZE > 1 ? `(${CANCEL_BATCH_SIZE}张)` : '' }}
                 </el-button>
@@ -406,6 +408,7 @@
       width="85vw"
       :close-on-click-modal="false"
       destroy-on-close
+      align-center
       class="edit-dialog-v2"
     >
       <template #header>
@@ -543,7 +546,7 @@ import {
   RefreshRight, Promotion
 } from '@element-plus/icons-vue'
 import {
-  generateMultiple, downloadImage, editImage,
+  downloadImage, editImage,
   MAX_REFERENCE_IMAGES, RESOLUTIONS, ASPECT_RATIOS, IMAGE_MODELS,
   BASE_URL, getAuthHeaders
 } from '@/api/imageStudio'
@@ -590,7 +593,7 @@ const results        = ref([])
 const lastDescription = ref('')
 
 // 派生自队列 store
-const isProcessing = computed(() => !!queueStore.runningTask)
+const isProcessing = computed(() => queueStore.activeSlots > 0)
 const prompt         = ref('')
 const aspectRatio    = ref('1:1')
 const resolution     = ref('1K')
