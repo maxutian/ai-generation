@@ -14,9 +14,6 @@ export function getAuthHeaders() {
   if (authStore.token) {
     headers['Authorization'] = `Bearer ${authStore.token}`
   }
-  if (authStore.userInfo?.id) {
-    headers['X-User-Id'] = authStore.userInfo.id
-  }
   return headers
 }
 
