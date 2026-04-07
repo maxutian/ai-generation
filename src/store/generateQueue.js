@@ -22,7 +22,7 @@ export const useGenerateQueueStore = defineStore('generateQueue', () => {
    * @param {Object}   params
    * @param {string}   params.prompt
    * @param {string}   params.model
-   * @param {File[]}   params.files
+   * @param {string[]} params.ossRefPaths  预上传好的 OSS 路径列表（参考图已由调用方上传一次）
    * @param {string}   params.aspectRatio
    * @param {string}   params.resolution
    * @param {number}   params.count
@@ -44,8 +44,8 @@ export const useGenerateQueueStore = defineStore('generateQueue', () => {
       doneCount:    0,   // 已完成（含失败）数
       successCount: 0,   // 成功数
       createdAt:    new Date(),
-      // File 对象和回调不能被 Vue 响应式代理
-      files:           markRaw(params.files || []),
+      // OSS 路径和回调不能被 Vue 响应式代理
+      ossRefPaths:     markRaw(params.ossRefPaths || []),
       _onOneFinished:  markRaw(params.onOneFinished || (() => {})),
     }
     tasks.value.push(task)
@@ -99,7 +99,7 @@ export const useGenerateQueueStore = defineStore('generateQueue', () => {
     try {
       const result = await generateWithReferenceImages({
         model:       task.model,
-        files:       task.files,
+        ossRefPaths: task.ossRefPaths,
         prompt:      task.prompt,
         aspectRatio: task.aspectRatio,
         resolution:  task.resolution,

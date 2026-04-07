@@ -165,10 +165,11 @@
           <el-button
             type="primary" class="generate-btn"
             :disabled="!uploadedFiles.length && !prompt.trim()"
+            :loading="isUploading"
             @click="handleGenerate"
           >
-            <el-icon><MagicStick /></el-icon>
-            生成 {{ generateCount }} 张
+            <el-icon v-if="!isUploading"><MagicStick /></el-icon>
+            {{ isUploading ? '上传参考图中…' : `生成 ${generateCount} 张` }}
           </el-button>
           <div class="footer-meta">
             <span v-if="totalCreditCost > 0" class="credit-cost">
@@ -536,7 +537,7 @@
 
 <script setup>
 defineOptions({ name: 'ImageStudio' })
-import { ref, computed, nextTick } from 'vue'
+import { ref, computed, watch, nextTick } from 'vue'
 import draggable from 'vuedraggable'
 import { ElMessage } from 'element-plus'
 import {
@@ -546,7 +547,7 @@ import {
   RefreshRight, Promotion
 } from '@element-plus/icons-vue'
 import {
-  downloadImage, editImage,
+  downloadImage, editImage, uploadRefImagesToOss,
   MAX_REFERENCE_IMAGES, RESOLUTIONS, ASPECT_RATIOS, IMAGE_MODELS,
   BASE_URL, getAuthHeaders
 } from '@/api/imageStudio'
@@ -596,6 +597,16 @@ const totalCreditCost = computed(() => creditCostPerImage.value * generateCount.
 const uploadedFiles  = ref([])
 const results        = ref([])
 const lastDescription = ref('')
+
+const isUploading = ref(false)   // 参考图上传中（上传完成后再入队）
+
+// 参考图 OSS 路径缓存：文件列表未变时复用，避免重复上传
+const _refOssCache = { key: '', paths: [] }
+function _getFilesKey(files) {
+  return files.map(f => `${f.name}-${f.size}-${f.lastModified}`).join('|')
+}
+// 文件列表有任何增删，立即失效缓存
+watch(() => uploadedFiles.value.length, () => { _refOssCache.key = '' })
 
 // 派生自队列 store
 const isProcessing = computed(() => queueStore.activeSlots > 0)
@@ -788,10 +799,31 @@ const appendTag = (tag) => {
 }
 
 // ── 生成 ─────────────────────────────────────────────────────────────────────
-const handleGenerate = () => {
+const handleGenerate = async () => {
   if (!uploadedFiles.value.length && !prompt.value.trim()) return
 
-  const files = uploadedFiles.value.map(f => f.raw)
+  // 参考图只上传一次，文件列表未变时复用缓存（避免重复上传）
+  let ossRefPaths = []
+  if (uploadedFiles.value.length) {
+    const rawFiles = uploadedFiles.value.map(f => f.raw)
+    const key = _getFilesKey(rawFiles)
+    if (key === _refOssCache.key && _refOssCache.paths.length) {
+      ossRefPaths = _refOssCache.paths
+    } else {
+      isUploading.value = true
+      try {
+        ossRefPaths = await uploadRefImagesToOss(rawFiles)
+        _refOssCache.key   = key
+        _refOssCache.paths = ossRefPaths
+      } catch (err) {
+        ElMessage.error(err.message || '参考图上传失败')
+        return
+      } finally {
+        isUploading.value = false
+      }
+    }
+  }
+
   let enqueuedCount = 0
 
   for (let i = 0; i < generateCount.value; i += TASK_BATCH_SIZE) {
@@ -799,7 +831,7 @@ const handleGenerate = () => {
     const ok = queueStore.enqueue({
       prompt:      prompt.value,
       model:       selectedModel.value,
-      files,
+      ossRefPaths,
       aspectRatio: aspectRatio.value,
       resolution:  resolution.value,
       count:       batchCount,

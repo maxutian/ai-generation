@@ -119,7 +119,7 @@ function parseImageResults(images = []) {
 /**
  * 将参考图直传到 OSS，返回 OSS 路径列表（绕过后端，解决中国用户上传慢问题）
  */
-async function uploadRefImagesToOss(files) {
+export async function uploadRefImagesToOss(files) {
   // 1. 获取预签名 PUT URL
   const fileInfos = files.map(f => ({
     filename: f.name,
@@ -164,19 +164,22 @@ async function uploadRefImagesToOss(files) {
 export async function generateWithReferenceImages({
   model,
   files,
+  ossRefPaths,   // 预上传好的 OSS 路径，有则跳过上传（同一批任务只上传一次）
   prompt,
   aspectRatio = '1:1',
   resolution  = '1K',
 } = {}) {
-  if (!prompt?.trim() && !files?.length) throw new Error('请输入提示词或上传参考图')
-  if (files?.length > MAX_REFERENCE_IMAGES) throw new Error(`最多支持 ${MAX_REFERENCE_IMAGES} 张参考图`)
+  if (!prompt?.trim() && !files?.length && !ossRefPaths?.length) throw new Error('请输入提示词或上传参考图')
 
   const form = new FormData()
 
-  // 有参考图：先直传 OSS，把 OSS 路径传给后端（解决中国用户上传慢问题）
-  if (files?.length) {
-    const ossPaths = await uploadRefImagesToOss(files)
-    ossPaths.forEach(p => form.append('ossRefPaths', p))
+  if (ossRefPaths?.length) {
+    // 已预上传，直接复用路径
+    ossRefPaths.forEach(p => form.append('ossRefPaths', p))
+  } else if (files?.length) {
+    if (files.length > MAX_REFERENCE_IMAGES) throw new Error(`最多支持 ${MAX_REFERENCE_IMAGES} 张参考图`)
+    const paths = await uploadRefImagesToOss(files)
+    paths.forEach(p => form.append('ossRefPaths', p))
   }
 
   if (prompt?.trim())  form.append('prompt', prompt.trim())
