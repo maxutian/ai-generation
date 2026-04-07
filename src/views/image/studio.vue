@@ -562,8 +562,10 @@ import { useRoute } from 'vue-router'
 // ── 状态 ──────────────────────────────────────────────────────────────────────
 const queueStore        = useGenerateQueueStore()
 const authStore         = useAuthStore()
-const isAdmin           = computed(() => authStore.roles?.includes('admin'))
-const availableModels   = computed(() => IMAGE_MODELS.filter(m => !m.lab || isAdmin.value))
+const isAdmin           = computed(() => authStore.roles?.includes('admin') || authStore.roles?.includes('editor-preview'))
+const isPreviewer = computed(() => authStore.roles?.includes('editor-preview'))
+//新模型体验角色和超级管理员 可以选择体验模型
+const availableModels   = computed(() => IMAGE_MODELS.filter(m => !m.lab || isAdmin.value || isPreviewer.value))
 const selectedModel     = ref('poloai:gemini-3.1-flash-image-preview')
 const useOriginalImage  = ref(false)
 const currentModel   = computed(() => IMAGE_MODELS.find(m => m.id === selectedModel.value))
