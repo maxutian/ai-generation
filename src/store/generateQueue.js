@@ -5,8 +5,8 @@ import { generateWithReferenceImages } from '@/api/imageStudio'
 import { useAuthStore } from '@/store/auth'
 
 // ── 开发者可调参数 ────────────────────────────────────────────────────────────
-export const MAX_QUEUE_SIZE    = 10  // 最多允许排队的 pending 任务数
-export const TASK_BATCH_SIZE   = 4   // 全局最大并发请求数（流水线槽位数）
+export const MAX_QUEUE_SIZE    = 20  // 最多允许排队的 pending 任务数
+export const TASK_BATCH_SIZE   = 8   // 全局最大并发轮询数（后端已异步，轮询很轻）
 export const CANCEL_BATCH_SIZE = 1   // 每次点击取消按钮撤销的任务数
 
 export const useGenerateQueueStore = defineStore('generateQueue', () => {

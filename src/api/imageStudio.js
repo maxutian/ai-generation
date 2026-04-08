@@ -113,6 +113,47 @@ function parseImageResults(images = []) {
 
 // ── 核心 API ──────────────────────────────────────────────────────────────────
 
+// 轮询间隔（ms）和最长等待时间（ms）
+const POLL_INTERVAL = 2000
+const POLL_TIMEOUT  = 5 * 60 * 1000  // 5 分钟
+
+/**
+ * 提交生图任务，立即返回 taskId
+ */
+async function submitTask(form) {
+  const res = await fetch(`${BASE_URL}/v1/imagen/generate`, {
+    method:  'POST',
+    headers: getAuthHeaders(),
+    body:    form,
+  })
+  const json = await res.json()
+  if (!res.ok || !json.success) {
+    throw new Error(json.message || `提交失败（${res.status}）`)
+  }
+  return json.data.taskId
+}
+
+/**
+ * 轮询任务状态直到 COMPLETED / FAILED / 超时
+ */
+async function pollTaskStatus(taskId) {
+  const deadline = Date.now() + POLL_TIMEOUT
+  while (Date.now() < deadline) {
+    await new Promise(r => setTimeout(r, POLL_INTERVAL))
+    const res  = await fetch(`${BASE_URL}/v1/imagen/task/${taskId}`, {
+      headers: getAuthHeaders(),
+    })
+    const json = await res.json()
+    if (!res.ok || !json.success) throw new Error(json.message || '查询任务状态失败')
+
+    const { status, data, error } = json.data
+    if (status === 'COMPLETED') return data
+    if (status === 'FAILED')    throw new Error(error || '生图任务失败')
+    // PENDING / PROCESSING → 继续轮询
+  }
+  throw new Error('任务等待超时，请稍后在历史记录中查看结果')
+}
+
 /**
  * 将参考图直传到 OSS，返回 OSS 路径列表（绕过后端，解决中国用户上传慢问题）
  */
@@ -171,7 +212,6 @@ export async function generateWithReferenceImages({
   const form = new FormData()
 
   if (ossRefPaths?.length) {
-    // 已预上传，直接复用路径
     ossRefPaths.forEach(p => form.append('ossRefPaths', p))
   } else if (files?.length) {
     if (files.length > MAX_REFERENCE_IMAGES) throw new Error(`最多支持 ${MAX_REFERENCE_IMAGES} 张参考图`)
@@ -184,13 +224,11 @@ export async function generateWithReferenceImages({
   form.append('aspectRatio', aspectRatio)
   form.append('resolution',  resolution)
 
-  const res = await fetch(`${BASE_URL}/v1/imagen/generate`, {
-    method:  'POST',
-    headers: getAuthHeaders(),
-    body:    form,
-  })
+  // 1. 提交任务，立即拿到 taskId
+  const taskId = await submitTask(form)
 
-  const data = await handleResponse(res)
+  // 2. 轮询直到完成（对外表现与之前一致：返回 { images, description, model, count }）
+  const data = await pollTaskStatus(taskId)
   return {
     images:      parseImageResults(data.images),
     description: data.description || '',
