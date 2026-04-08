@@ -29,6 +29,20 @@
         >
           <el-option v-for="m in IMAGE_MODELS" :key="m.id" :label="m.name" :value="m.id" />
         </el-select>
+        <el-select
+          v-if="isAdmin"
+          v-model="filterUserId"
+          placeholder="全部用户"
+          clearable filterable
+          :filter-method="fetchUserOptions"
+          :loading="userLoading"
+          size="small"
+          style="width: 160px"
+          @change="handleFilterChange"
+          @clear="handleFilterChange"
+        >
+          <el-option v-for="u in userOptions" :key="u.value" :label="u.label" :value="u.value" />
+        </el-select>
         <el-button size="small" plain @click="handleReset">重置</el-button>
         <el-button size="small" plain :icon="Refresh" :loading="loading" @click="fetchList" />
       </div>
@@ -156,6 +170,7 @@ import { IMAGE_MODELS } from '@/api/imageStudio'
 import { useImageTransferStore } from '@/store/imageTransfer'
 import { useAuthStore } from '@/store/auth'
 import { compressImage } from '@/utils/imageCompress'
+import { getUserList } from '@/api/user'
 
 const router        = useRouter()
 const transferStore = useImageTransferStore()
@@ -175,20 +190,40 @@ const previewVisible = ref(false)
 const previewUrls    = ref([])
 const previewIndex   = ref(0)
 
+const filterUserId   = ref('')
+const userOptions    = ref([])
+const userLoading    = ref(false)
+
 const hasFilter = computed(() =>
-  (dateRange.value && dateRange.value.length === 2) || !!filterModel.value
+  (dateRange.value && dateRange.value.length === 2) || !!filterModel.value || !!filterUserId.value
 )
+
+const fetchUserOptions = async (keyword = '') => {
+  userLoading.value = true
+  try {
+    const res = await getUserList({ keyword, page: 1, pageSize: 20 })
+    userOptions.value = (res.data.list || []).map(u => ({
+      value: String(u.id),
+      label: u.username,
+    }))
+  } catch {
+    // 忽略
+  } finally {
+    userLoading.value = false
+  }
+}
 
 // ── 加载数据 ─────────────────────────────────────────────────────────────────
 const fetchList = async () => {
   loading.value = true
   try {
     const res = await getImageHistory({
-      page:      page.value,
-      pageSize:  pageSize.value,
-      startDate: dateRange.value?.[0] || undefined,
-      endDate:   dateRange.value?.[1] || undefined,
-      model:     filterModel.value    || undefined,
+      page:         page.value,
+      pageSize:     pageSize.value,
+      startDate:    dateRange.value?.[0] || undefined,
+      endDate:      dateRange.value?.[1] || undefined,
+      model:        filterModel.value    || undefined,
+      targetUserId: filterUserId.value   || undefined,
     })
     list.value  = res.data.list  || []
     total.value = res.data.total || 0
@@ -207,6 +242,7 @@ const handleFilterChange = () => {
 const handleReset = () => {
   dateRange.value   = null
   filterModel.value = ''
+  filterUserId.value = ''
   page.value        = 1
   fetchList()
 }
@@ -256,7 +292,10 @@ const formatTime = (str) => {
   return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`
 }
 
-onMounted(fetchList)
+onMounted(() => {
+  fetchList()
+  if (isAdmin.value) fetchUserOptions()
+})
 </script>
 
 <style scoped>

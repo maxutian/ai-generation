@@ -12,11 +12,12 @@ export function getImageHistory(params = {}) {
     url:    '/v1/imagen/history',
     method: 'get',
     params: {
-      page:      params.page      || 1,
-      pageSize:  params.pageSize  || 10,
-      startDate: params.startDate || undefined,
-      endDate:   params.endDate   || undefined,
-      model:     params.model     || undefined,
+      page:           params.page           || 1,
+      pageSize:       params.pageSize       || 10,
+      startDate:      params.startDate      || undefined,
+      endDate:        params.endDate        || undefined,
+      model:          params.model          || undefined,
+      targetUserId:   params.targetUserId   || undefined,
     },
   })
 }
