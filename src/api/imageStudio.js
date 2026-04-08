@@ -246,6 +246,9 @@ const MAX_CONCURRENT = Math.min(TASK_BATCH_SIZE, 6)
 export async function generateMultiple({
   model, files, prompt, aspectRatio, resolution, count = 1, onOneFinished,
 } = {}) {
+  // 参考图只上传一次，后续所有请求复用同一批 ossRefPaths
+  const ossRefPaths = files?.length ? await uploadRefImagesToOss(files) : []
+
   const results  = []
   const queue    = Array.from({ length: count }, (_, i) => i)
   let   finished = 0
@@ -253,7 +256,7 @@ export async function generateMultiple({
   async function runNext() {
     if (!queue.length) return
     const i = queue.shift()
-    const settled = await generateWithReferenceImages({ model, files, prompt, aspectRatio, resolution })
+    const settled = await generateWithReferenceImages({ model, ossRefPaths, prompt, aspectRatio, resolution })
       .then(result => {
         onOneFinished?.(result, finished++)
         return { status: 'fulfilled', value: result }
