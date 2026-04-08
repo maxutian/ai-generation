@@ -108,7 +108,7 @@
                   size="small" plain
                   @click="historyVisible = true"
                 >历史 {{ promptHistory.length }}</el-button>
-                <el-button
+                <!-- <el-button
                   size="small" plain
                   :loading="optimizing"
                   :disabled="!prompt.trim()"
@@ -116,7 +116,7 @@
                 >
                   <el-icon v-if="!optimizing"><MagicStick /></el-icon>
                   {{ optimizing ? '优化中...' : 'AI 优化' }}
-                </el-button>
+                </el-button> -->
               </div>
             </div>
             <el-input
