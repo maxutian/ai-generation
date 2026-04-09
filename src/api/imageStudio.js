@@ -114,7 +114,7 @@ function parseImageResults(images = []) {
 // ── 核心 API ──────────────────────────────────────────────────────────────────
 
 // 轮询间隔（ms）和最长等待时间（ms）
-const POLL_INTERVAL = 2000
+const POLL_INTERVAL = 3000
 const POLL_TIMEOUT  = 5 * 60 * 1000  // 5 分钟
 
 /**
@@ -157,9 +157,10 @@ export async function pollTaskStatus(taskId, signal) {
     await new Promise(r => setTimeout(r, POLL_INTERVAL))
     if (signal?.aborted) throw new DOMException('polling aborted', 'AbortError')
 
-    const res  = await fetch(`${BASE_URL}/v1/imagen/task/${taskId}`, {
+    const res  = await fetch(`${BASE_URL}/v1/imagen/task/${taskId}?_t=${Date.now()}`, {
       headers: getAuthHeaders(),
       signal,
+      cache: 'no-store',
     })
     const json = await res.json()
     if (!res.ok || !json.success) throw new Error(json.message || '查询任务状态失败')
