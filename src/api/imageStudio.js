@@ -118,9 +118,21 @@ const POLL_INTERVAL = 2000
 const POLL_TIMEOUT  = 5 * 60 * 1000  // 5 分钟
 
 /**
+ * 取消任务（通知后端退款，结合前端 abort 一起使用）
+ */
+export async function cancelTask(taskId) {
+  const res = await fetch(`${BASE_URL}/v1/imagen/task/${taskId}/cancel`, {
+    method:  'POST',
+    headers: getAuthHeaders(),
+  })
+  // 忽略后端错误（任务可能刚好完成），前端 abort 已经足够
+  return res.ok
+}
+
+/**
  * 提交生图任务，立即返回 taskId
  */
-async function submitTask(form) {
+export async function submitTask(form) {
   const res = await fetch(`${BASE_URL}/v1/imagen/generate`, {
     method:  'POST',
     headers: getAuthHeaders(),
@@ -134,21 +146,28 @@ async function submitTask(form) {
 }
 
 /**
- * 轮询任务状态直到 COMPLETED / FAILED / 超时
+ * 轮询任务状态直到 COMPLETED / FAILED / 超时 / 被中止
+ * @param {string}      taskId
+ * @param {AbortSignal} [signal]  传入后可随时中止轮询
  */
-async function pollTaskStatus(taskId) {
+export async function pollTaskStatus(taskId, signal) {
   const deadline = Date.now() + POLL_TIMEOUT
   while (Date.now() < deadline) {
+    if (signal?.aborted) throw new DOMException('polling aborted', 'AbortError')
     await new Promise(r => setTimeout(r, POLL_INTERVAL))
+    if (signal?.aborted) throw new DOMException('polling aborted', 'AbortError')
+
     const res  = await fetch(`${BASE_URL}/v1/imagen/task/${taskId}`, {
       headers: getAuthHeaders(),
+      signal,
     })
     const json = await res.json()
     if (!res.ok || !json.success) throw new Error(json.message || '查询任务状态失败')
 
     const { status, data, error } = json.data
-    if (status === 'COMPLETED') return data
-    if (status === 'FAILED')    throw new Error(error || '生图任务失败')
+    if (status === 'COMPLETED')  return data
+    if (status === 'FAILED')     throw new Error(error || '生图任务失败')
+    if (status === 'CANCELLED')  throw new DOMException('polling aborted', 'AbortError')
     // PENDING / PROCESSING → 继续轮询
   }
   throw new Error('任务等待超时，请稍后在历史记录中查看结果')
@@ -206,6 +225,7 @@ export async function generateWithReferenceImages({
   prompt,
   aspectRatio = '1:1',
   resolution  = '1K',
+  signal,        // AbortSignal，外部可随时中止轮询（页面卸载时使用）
 } = {}) {
   if (!prompt?.trim() && !files?.length && !ossRefPaths?.length) throw new Error('请输入提示词或上传参考图')
 
@@ -228,7 +248,7 @@ export async function generateWithReferenceImages({
   const taskId = await submitTask(form)
 
   // 2. 轮询直到完成（对外表现与之前一致：返回 { images, description, model, count }）
-  const data = await pollTaskStatus(taskId)
+  const data = await pollTaskStatus(taskId, signal)
   return {
     images:      parseImageResults(data.images),
     description: data.description || '',
