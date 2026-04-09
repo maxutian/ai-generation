@@ -36,7 +36,10 @@
             </div>
           </el-upload>
 
-          <div v-if="uploadedFiles.length" class="uploaded-list">
+          <div v-if="uploadedFiles.length" class="uploaded-list"
+            @dragover.prevent
+            @drop.prevent="handleDrop"
+          >
             <div class="uploaded-grid">
               <draggable
                 v-model="uploadedFiles"
@@ -789,6 +792,23 @@ const handleFileChange = async (file) => {
     raw,
     preview: URL.createObjectURL(raw),
   })
+}
+
+const handleDrop = async (e) => {
+  const files = Array.from(e.dataTransfer.files).filter(f => f.type.startsWith('image/'))
+  for (const file of files) {
+    if (uploadedFiles.value.length >= MAX_REFERENCE_IMAGES) {
+      ElMessage.warning(`最多上传 ${MAX_REFERENCE_IMAGES} 张参考图`)
+      break
+    }
+    const raw = useOriginalImage.value ? file : await compressImage(file)
+    uploadedFiles.value.push({
+      uid:     Date.now() + Math.random(),
+      name:    file.name,
+      raw,
+      preview: URL.createObjectURL(raw),
+    })
+  }
 }
 
 const removeFile = (idx) => {
