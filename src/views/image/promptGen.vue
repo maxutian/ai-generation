@@ -94,9 +94,9 @@
             <el-icon v-if="!isProcessing"><Opportunity /></el-icon>
             {{ isProcessing ? 'AI 分析中...' : '开始分析' }}
           </el-button>
-          <div class="api-note">
+          <!-- <div class="api-note">
             使用 <strong>gemini-2.5-flash</strong> 理解图片内容
-          </div>
+          </div> -->
         </div>
       </div>
 
