@@ -23,6 +23,8 @@ const componentMap = {
   'credit/admin':       () => import('@/views/credit/admin.vue'),
   'report/imageStats':  () => import('@/views/report/imageStats.vue'),
   'monitor/apiMonitorList': () => import('@/views/monitor/ApiMonitorList.vue'),
+  'user/subAccountList':      () => import('@/views/user/SubAccountList.vue'),
+  'profile/subAccountManage': () => import('@/views/profile/SubAccountManage.vue'),
 }
 
 /** 从菜单树里取第一个叶子节点的 path */

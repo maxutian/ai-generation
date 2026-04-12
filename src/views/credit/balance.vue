@@ -78,6 +78,14 @@
         </el-table-column>
         <el-table-column label="余额" prop="balanceAfter" width="100" align="center" />
         <el-table-column label="说明" prop="description" />
+        <el-table-column label="子账号" width="120">
+          <template #default="{ row }">
+            <span v-if="row.subAccountId" style="color:#666;font-size:12px">
+              ID: {{ row.subAccountId }}
+            </span>
+            <span v-else style="color:#ccc">—</span>
+          </template>
+        </el-table-column>
       </el-table>
 
       <div class="pagination-wrapper">
