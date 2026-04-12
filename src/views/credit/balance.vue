@@ -1,8 +1,8 @@
 <template>
   <div class="page-wrapper">
-    <!-- 余额卡片 -->
+    <!-- 余额卡片（子账号只显示累计消费） -->
     <el-row :gutter="20" class="stat-row">
-      <el-col :span="8">
+      <el-col v-if="!isSubAccount" :span="8">
         <el-card class="balance-card">
           <div class="balance-inner">
             <div class="balance-label">当前积分余额</div>
@@ -11,15 +11,16 @@
           </div>
         </el-card>
       </el-col>
-      <el-col :span="8">
+      <el-col :span="isSubAccount ? 12 : 8">
         <el-card class="stat-card">
           <div class="stat-inner">
             <div class="stat-label">累计消费</div>
             <div class="stat-value red">{{ totalConsumed }}</div>
+            <div v-if="isSubAccount && creditLimit != null" class="stat-hint">上限：{{ creditLimit }}</div>
           </div>
         </el-card>
       </el-col>
-      <el-col :span="8">
+      <el-col v-if="!isSubAccount" :span="8">
         <el-card class="stat-card">
           <div class="stat-inner">
             <div class="stat-label">累计充值</div>
@@ -80,8 +81,8 @@
         <el-table-column label="说明" prop="description" />
         <el-table-column label="子账号" width="120">
           <template #default="{ row }">
-            <span v-if="row.subAccountId" style="color:#666;font-size:12px">
-              ID: {{ row.subAccountId }}
+            <span v-if="row.subAccountUsername" style="color:#666;font-size:12px">
+              {{ row.subAccountUsername }}
             </span>
             <span v-else style="color:#ccc">—</span>
           </template>
@@ -113,6 +114,8 @@ const authStore = useAuthStore()
 const balance        = ref(0)
 const totalConsumed  = ref(0)
 const totalRecharged = ref(0)
+const isSubAccount   = ref(false)
+const creditLimit    = ref(null)
 const transactions   = ref([])
 const priceList      = ref([])
 const isAdmin        = computed(() => authStore.roles?.includes('admin'))
@@ -143,6 +146,8 @@ async function loadBalance() {
   balance.value        = data?.balance       ?? 0
   totalConsumed.value  = data?.totalConsumed  ?? 0
   totalRecharged.value = data?.totalRecharged ?? 0
+  isSubAccount.value   = data?.isSubAccount  ?? false
+  creditLimit.value    = data?.creditLimit   ?? null
   authStore.credits    = balance.value
 }
 
@@ -229,6 +234,7 @@ onActivated(() => {
 }
 .stat-value.red   { color: #ef4444; }
 .stat-value.green { color: #10b981; }
+.stat-hint { font-size: 12px; color: #94a3b8; margin-top: 4px; }
 
 .amount-plus { color: #10b981; font-weight: 600; }
 .amount-minus { color: #ef4444; font-weight: 600; }

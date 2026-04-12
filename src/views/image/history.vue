@@ -43,6 +43,19 @@
         >
           <el-option v-for="u in userOptions" :key="u.value" :label="u.label" :value="u.value" />
         </el-select>
+        <el-select
+          v-if="!isAdmin && subAccounts.length > 0"
+          v-model="filterUserId"
+          placeholder="全部（含子账号）"
+          clearable
+          size="small"
+          style="width: 160px"
+          @change="handleFilterChange"
+          @clear="handleFilterChange"
+        >
+          <el-option label="自己（主账号）" :value="String(authStore.userInfo?.id)" />
+          <el-option v-for="s in subAccounts" :key="s.subUserId" :label="s.username || s.subUserId" :value="String(s.subUserId)" />
+        </el-select>
         <el-button size="small" plain @click="handleReset">重置</el-button>
         <el-button size="small" plain :icon="Refresh" :loading="loading" @click="fetchList" />
       </div>
@@ -73,7 +86,7 @@
           <div class="record-header">
             <div class="record-meta">
               <span class="record-time">{{ formatTime(record.createdAt) }}</span>
-              <el-tag v-if="isAdmin && record.username" size="small" type="primary" class="record-user">
+              <el-tag v-if="(isAdmin || isViewingSub || subAccounts.length>0) && record.username" size="small" type="primary" class="record-user">
                 <span class="record-user-inner"><el-icon><User /></el-icon>{{ record.username }}</span>
               </el-tag>
               <el-tag size="small" type="info" class="record-model">{{ record.model }}</el-tag>
@@ -171,6 +184,7 @@ import { useImageTransferStore } from '@/store/imageTransfer'
 import { useAuthStore } from '@/store/auth'
 import { compressImage } from '@/utils/imageCompress'
 import { getUserList } from '@/api/user'
+import { listMySubAccounts } from '@/api/subAccount'
 
 const router        = useRouter()
 const transferStore = useImageTransferStore()
@@ -193,6 +207,11 @@ const previewIndex   = ref(0)
 const filterUserId   = ref('')
 const userOptions    = ref([])
 const userLoading    = ref(false)
+const subAccounts    = ref([])
+
+const isViewingSub = computed(() =>
+  !!filterUserId.value && filterUserId.value !== String(authStore.userInfo?.id)
+)
 
 const hasFilter = computed(() =>
   (dateRange.value && dateRange.value.length === 2) || !!filterModel.value || !!filterUserId.value
@@ -292,9 +311,16 @@ const formatTime = (str) => {
   return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`
 }
 
-onMounted(() => {
+onMounted(async () => {
   fetchList()
-  if (isAdmin.value) fetchUserOptions()
+  if (isAdmin.value) {
+    fetchUserOptions()
+  } else {
+    try {
+      const res = await listMySubAccounts()
+      subAccounts.value = res.data ?? []
+    } catch { /* 忽略 */ }
+  }
 })
 </script>
 

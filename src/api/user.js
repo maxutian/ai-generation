@@ -51,3 +51,17 @@ export function resetPassword(id, password) {
     data:   { password },
   })
 }
+
+export function updateMyProfile(data) {
+  return request({ url: '/v1/user/me', method: 'put', data })
+}
+
+export function changeMyPassword(data) {
+  return request({ url: '/v1/user/me/password', method: 'put', data })
+}
+
+export function uploadAvatar(file) {
+  const form = new FormData()
+  form.append('file', file)
+  return request({ url: '/v1/user/me/avatar', method: 'post', data: form })
+}

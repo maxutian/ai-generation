@@ -20,6 +20,22 @@
           style="width:260px"
           @change="handleFilterChange"
         />
+        <el-select
+          v-if="subAccounts.length > 0"
+          v-model="filterSubUserId"
+          placeholder="全部（含子账号）"
+          clearable
+          size="small"
+          style="width:160px"
+          @change="handleFilterChange"
+          @clear="handleFilterChange"
+        >
+          <el-option label="自己（主账号）" :value="String(authStore.userInfo?.id)" />
+          <el-option v-for="s in subAccounts" :key="s.subUserId" :label="s.username || s.subUserId" :value="String(s.subUserId)" />
+        </el-select>
+        <el-tag v-if="isViewingSub" size="small" type="primary" style="margin-left:4px">
+          正在查看：{{ viewingSubName }}
+        </el-tag>
         <el-button size="small" plain @click="handleReset">重置</el-button>
         <el-button size="small" plain :icon="Refresh" :loading="loading" @click="fetchList" />
       </div>
@@ -131,32 +147,47 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Clock, ZoomIn, Picture, Refresh, EditPen, PriceTag, Document } from '@element-plus/icons-vue'
 import { getPromptHistory } from '@/api/promptHistory'
+import { listMySubAccounts } from '@/api/subAccount'
+import { useAuthStore } from '@/store/auth'
 
 defineOptions({ name: 'PromptHistory' })
 
+const authStore = useAuthStore()
+
 // ── 状态 ──────────────────────────────────────────────────────────────────────
-const list           = ref([])
-const total          = ref(0)
-const page           = ref(1)
-const pageSize       = ref(10)
-const loading        = ref(false)
-const dateRange      = ref(null)
-const previewVisible = ref(false)
-const previewUrl     = ref('')
+const list             = ref([])
+const total            = ref(0)
+const page             = ref(1)
+const pageSize         = ref(10)
+const loading          = ref(false)
+const dateRange        = ref(null)
+const filterSubUserId  = ref('')
+const subAccounts      = ref([])
+const previewVisible   = ref(false)
+const previewUrl       = ref('')
+
+const isViewingSub = computed(() =>
+  !!filterSubUserId.value && filterSubUserId.value !== String(authStore.userInfo?.id)
+)
+const viewingSubName = computed(() => {
+  const s = subAccounts.value.find(s => String(s.subUserId) === filterSubUserId.value)
+  return s ? (s.username || s.nickname || filterSubUserId.value) : filterSubUserId.value
+})
 
 // ── 加载数据 ─────────────────────────────────────────────────────────────────
 const fetchList = async () => {
   loading.value = true
   try {
     const res = await getPromptHistory({
-      page:      page.value,
-      pageSize:  pageSize.value,
-      startDate: dateRange.value?.[0] || undefined,
-      endDate:   dateRange.value?.[1] || undefined,
+      page:         page.value,
+      pageSize:     pageSize.value,
+      startDate:    dateRange.value?.[0] || undefined,
+      endDate:      dateRange.value?.[1] || undefined,
+      targetUserId: filterSubUserId.value || undefined,
     })
     list.value  = res.data.list  || []
     total.value = res.data.total || 0
@@ -173,8 +204,9 @@ const handleFilterChange = () => {
 }
 
 const handleReset = () => {
-  dateRange.value = null
-  page.value      = 1
+  dateRange.value       = null
+  filterSubUserId.value = ''
+  page.value            = 1
   fetchList()
 }
 
@@ -191,7 +223,13 @@ const formatTime = (str) => {
   return str.replace('T', ' ').slice(0, 16)
 }
 
-onMounted(fetchList)
+onMounted(async () => {
+  fetchList()
+  try {
+    const res = await listMySubAccounts()
+    subAccounts.value = res.data ?? []
+  } catch { /* 忽略 */ }
+})
 </script>
 
 <style scoped>
