@@ -11,8 +11,9 @@ export function getTransactions(params = {}) {
     url: '/v1/credit/transactions',
     method: 'get',
     params: {
-      page:     params.page     || 1,
-      pageSize: params.pageSize || 10,
+      page:           params.page           || 1,
+      pageSize:       params.pageSize       || 10,
+      subAccountId:   params.subAccountId != null ? params.subAccountId : undefined,
     },
   })
 }

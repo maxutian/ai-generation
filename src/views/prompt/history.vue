@@ -21,7 +21,21 @@
           @change="handleFilterChange"
         />
         <el-select
-          v-if="subAccounts.length > 0"
+          v-if="isAdmin"
+          v-model="filterSubUserId"
+          placeholder="全部用户"
+          clearable filterable
+          :filter-method="fetchUserOptions"
+          :loading="userLoading"
+          size="small"
+          style="width:160px"
+          @change="handleFilterChange"
+          @clear="handleFilterChange"
+        >
+          <el-option v-for="u in userOptions" :key="u.value" :label="u.label" :value="u.value" />
+        </el-select>
+        <el-select
+          v-if="!isAdmin && subAccounts.length > 0"
           v-model="filterSubUserId"
           placeholder="全部（含子账号）"
           clearable
@@ -33,9 +47,9 @@
           <el-option label="自己（主账号）" :value="String(authStore.userInfo?.id)" />
           <el-option v-for="s in subAccounts" :key="s.subUserId" :label="s.username || s.subUserId" :value="String(s.subUserId)" />
         </el-select>
-        <el-tag v-if="isViewingSub" size="small" type="primary" style="margin-left:4px">
+        <!-- <el-tag v-if="isViewingSub" size="small" type="primary" style="margin-left:4px">
           正在查看：{{ viewingSubName }}
-        </el-tag>
+        </el-tag> -->
         <el-button size="small" plain @click="handleReset">重置</el-button>
         <el-button size="small" plain :icon="Refresh" :loading="loading" @click="fetchList" />
       </div>
@@ -64,13 +78,12 @@
 
           <!-- 卡片头部 -->
           <div class="record-header">
-            <div class="record-meta">
-              <span class="record-time">{{ formatTime(record.createdAt) }}</span>
-              <el-tag v-if="record.presetName" size="small" type="purple" class="preset-tag">
-                {{ record.presetName }}
-              </el-tag>
-              <el-tag v-else size="small" type="info">通用分析</el-tag>
-            </div>
+            <span class="record-time">{{ formatTime(record.createdAt) }}</span>
+            <el-tag v-if="(isAdmin || subAccounts.length > 0) && record.username" size="small" type="primary">
+              <span class="record-user-inner"><el-icon><User /></el-icon>{{ record.username }}</span>
+            </el-tag>
+            <el-tag v-if="record.presetName" size="small" type="purple" class="preset-tag">{{ record.presetName }}</el-tag>
+            <el-tag v-else size="small" type="info">通用分析</el-tag>
           </div>
 
           <!-- 主体：原图 + 提示词结果 -->
@@ -149,14 +162,16 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
-import { Clock, ZoomIn, Picture, Refresh, EditPen, PriceTag, Document } from '@element-plus/icons-vue'
+import { Clock, ZoomIn, Picture, Refresh, EditPen, PriceTag, Document, User } from '@element-plus/icons-vue'
 import { getPromptHistory } from '@/api/promptHistory'
 import { listMySubAccounts } from '@/api/subAccount'
+import { getUserList } from '@/api/user'
 import { useAuthStore } from '@/store/auth'
 
 defineOptions({ name: 'PromptHistory' })
 
 const authStore = useAuthStore()
+const isAdmin   = computed(() => authStore.roles?.includes('admin'))
 
 // ── 状态 ──────────────────────────────────────────────────────────────────────
 const list             = ref([])
@@ -167,6 +182,8 @@ const loading          = ref(false)
 const dateRange        = ref(null)
 const filterSubUserId  = ref('')
 const subAccounts      = ref([])
+const userOptions      = ref([])
+const userLoading      = ref(false)
 const previewVisible   = ref(false)
 const previewUrl       = ref('')
 
@@ -177,6 +194,16 @@ const viewingSubName = computed(() => {
   const s = subAccounts.value.find(s => String(s.subUserId) === filterSubUserId.value)
   return s ? (s.username || s.nickname || filterSubUserId.value) : filterSubUserId.value
 })
+
+const fetchUserOptions = async (keyword = '') => {
+  userLoading.value = true
+  try {
+    const res = await getUserList({ keyword, page: 1, pageSize: 20 })
+    userOptions.value = (res.data.list || []).map(u => ({ value: String(u.id), label: u.username }))
+  } catch { /* 忽略 */ } finally {
+    userLoading.value = false
+  }
+}
 
 // ── 加载数据 ─────────────────────────────────────────────────────────────────
 const fetchList = async () => {
@@ -225,10 +252,14 @@ const formatTime = (str) => {
 
 onMounted(async () => {
   fetchList()
-  try {
-    const res = await listMySubAccounts()
-    subAccounts.value = res.data ?? []
-  } catch { /* 忽略 */ }
+  if (isAdmin.value) {
+    fetchUserOptions()
+  } else {
+    try {
+      const res = await listMySubAccounts()
+      subAccounts.value = res.data ?? []
+    } catch { /* 忽略 */ }
+  }
 })
 </script>
 
@@ -279,10 +310,10 @@ onMounted(async () => {
 }
 
 /* 卡片头部 */
-.record-header { display: flex; align-items: center; }
-.record-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.record-time { font-size: 13px; color: #64748b; font-weight: 500; }
+.record-header { display: flex; flex-direction: row; align-items: center; gap: 8px; flex-wrap: nowrap; }
+.record-time { font-size: 13px; color: #64748b; font-weight: 500; flex-shrink: 0; }
 .preset-tag { background: #f5f3ff; border-color: #ddd6fe; color: #6d28d9; }
+.record-user-inner { display: inline-flex; align-items: center; gap: 3px; }
 
 /* 卡片主体 */
 .record-body {

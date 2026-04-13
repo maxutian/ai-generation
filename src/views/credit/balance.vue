@@ -54,7 +54,21 @@
     <!-- 流水记录 -->
     <el-card>
       <template #header>
-        <span style="font-weight:600;">积分流水</span>
+        <div style="display:flex;align-items:center;justify-content:space-between">
+          <span style="font-weight:600;">积分流水</span>
+          <el-select
+            v-if="!isSubAccount && subAccounts.length > 0"
+            v-model="filterSubAccountId"
+            placeholder="全部（含子账号）"
+            clearable
+            size="small"
+            style="width:160px"
+            @change="handleSubAccountFilter"
+          >
+            <el-option label="自己（主账号）" :value="0" />
+            <el-option v-for="s in subAccounts" :key="s.subUserId" :label="s.username || s.nickname || s.subUserId" :value="s.subUserId" />
+          </el-select>
+        </div>
       </template>
 
       <el-table :data="transactions" v-loading="loading" stripe>
@@ -107,6 +121,7 @@ defineOptions({ name: 'CreditBalance' })
 import { ref, computed, onMounted, onActivated } from 'vue'
 import { Refresh } from '@element-plus/icons-vue'
 import { getBalance, getTransactions, getPriceConfig } from '@/api/credits'
+import { listMySubAccounts } from '@/api/subAccount'
 import { useAuthStore } from '@/store/auth'
 
 const authStore = useAuthStore()
@@ -122,11 +137,13 @@ const isAdmin        = computed(() => authStore.roles?.includes('admin'))
 const visiblePrices  = computed(() =>
   priceList.value.filter(c => isAdmin.value || c.model !== 'gemini-flash-comfly')
 )
-const loading        = ref(false)
-const refreshing     = ref(false)
-const page           = ref(1)
-const pageSize       = ref(10)
-const total          = ref(0)
+const loading            = ref(false)
+const refreshing         = ref(false)
+const page               = ref(1)
+const pageSize           = ref(10)
+const total              = ref(0)
+const subAccounts        = ref([])
+const filterSubAccountId = ref(null)
 
 const typeTagMap = {
   RECHARGE:     { label: '充值',      type: 'success' },
@@ -154,12 +171,21 @@ async function loadBalance() {
 async function loadTransactions() {
   loading.value = true
   try {
-    const res = await getTransactions({ page: page.value, pageSize: pageSize.value })
+    const res = await getTransactions({
+      page:         page.value,
+      pageSize:     pageSize.value,
+      subAccountId: filterSubAccountId.value != null ? filterSubAccountId.value : undefined,
+    })
     transactions.value = res.data?.list  || []
     total.value        = res.data?.total || 0
   } finally {
     loading.value = false
   }
+}
+
+function handleSubAccountFilter() {
+  page.value = 1
+  loadTransactions()
 }
 
 async function loadPriceConfig() {
@@ -176,10 +202,16 @@ async function handleRefresh() {
   }
 }
 
-onMounted(() => {
-  loadBalance()
+onMounted(async () => {
+  await loadBalance()
   loadTransactions()
   loadPriceConfig()
+  if (!isSubAccount.value) {
+    try {
+      const res = await listMySubAccounts()
+      subAccounts.value = res.data ?? []
+    } catch { /* 忽略 */ }
+  }
 })
 
 onActivated(() => {
