@@ -170,8 +170,8 @@ async function handleSubmit() {
   submitting.value = true
   try {
     const payload = dialogMode.value === 'create'
-      ? { mainUserId: Number(form.value.mainUserId), username: form.value.username, password: form.value.password, nickname: form.value.nickname, creditLimit: form.value.creditLimit || null }
-      : { creditLimit: form.value.creditLimit || null, status: form.value.status }
+      ? { mainUserId: Number(form.value.mainUserId), username: form.value.username, password: form.value.password, nickname: form.value.nickname, creditLimit: form.value.creditLimit ?? null }
+      : { creditLimit: form.value.creditLimit ?? null, status: form.value.status }
 
     if (dialogMode.value === 'create') {
       await adminCreateSubAccount(payload)

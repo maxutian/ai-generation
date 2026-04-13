@@ -119,8 +119,8 @@ async function handleSubmit() {
   submitting.value = true
   try {
     const payload = dialogMode.value === 'create'
-      ? { ...form.value, creditLimit: form.value.creditLimit || null }
-      : { creditLimit: form.value.creditLimit || null }
+      ? { ...form.value, creditLimit: form.value.creditLimit ?? null }
+      : { creditLimit: form.value.creditLimit ?? null }
 
     if (dialogMode.value === 'create') {
       await createMySubAccount(payload)
