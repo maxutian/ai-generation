@@ -21,12 +21,21 @@ export function getAuthHeaders() {
 export const IMAGE_MODELS = [
   {
     id:          'poloai:gemini-3.1-flash-image-preview',
-    name:        'Nano Banana 2 性价比',
-    desc:        '代理',
+    name:        'Nano Banana 2 基础版',
+    desc:        '基础版',
+    speed:       '~60s',
+    quality:     3,
+    supportsRes: true,
+    tag:         '基础',
+  },
+  {
+    id:          'poloai-h:gemini-3.1-flash-image-preview',
+    name:        'Nano Banana 2 稳定版',
+    desc:        '稳定',
     speed:       '~30s',
     quality:     3,
     supportsRes: true,
-    tag:         '推荐',
+    tag:         '稳定',
   },
   {
     id:          'gemini-3.1-flash-image-preview',

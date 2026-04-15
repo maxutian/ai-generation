@@ -19,6 +19,7 @@
           <el-option label="全部渠道" value="" />
           <el-option label="direct" value="direct" />
           <el-option label="poloai" value="poloai" />
+          <el-option label="poloai-h" value="poloai-h" />
           <el-option label="comfly" value="comfly" />
         </el-select>
         <el-select
