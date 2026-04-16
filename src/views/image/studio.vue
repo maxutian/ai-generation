@@ -582,6 +582,7 @@ function normalizeModel(modelId) {
   if (modelId.includes(':')) {
     const [proxy, id] = modelId.split(':')
     if (proxy === 'poloai' && id.includes('flash-image-preview')) return 'gemini-flash-poloai'
+    if (proxy === 'poloai-h' && id.includes('flash-image-preview')) return 'gemini-flash-poloai-h'
     if (proxy === 'comfly' && id.includes('flash-image-preview')) return 'gemini-flash-comfly'
   }
   if (modelId === 'two-stage') return 'two-stage'
