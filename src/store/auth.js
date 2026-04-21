@@ -93,61 +93,8 @@ export const useAuthStore = defineStore('auth', {
       // 2. 从后端拉取菜单和路由
       const menuRes = await getUserMenu()
       const { menus, routes } = menuRes.data
-      const mockedMenus = [...menus, {
-        "id": 26,
-        "parentId": 0,
-        "title": "AI设计",
-        "icon": "MagicStick",
-        "path": "",
-        "component": "",
-        "sort": 100,
-        "hidden": false,
-        "children": [
-          {
-            "id": 27,
-            "parentId": 26,
-            "title": "AI开款",
-            "icon": "Plus",
-            "path": "/design/style-launch",
-            "component": "design/styleLaunch",
-            "sort": 0,
-            "hidden": false,
-            "children": []
-          },
-          {
-            "id": 28,
-            "parentId": 26,
-            "title": "AI产品图",
-            "icon": "Plus",
-            "path": "/design/product-shot",
-            "component": "design/productShot",
-            "sort": 1,
-            "hidden": true,
-            "children": []
-          },
-          {
-            "id": 29,
-            "parentId": 26,
-            "title": "详情图助手",
-            "icon": "Plus",
-            "path": "/design/detail-assistant",
-            "component": "design/detailAssistant",
-            "sort": 2,
-            "hidden": true,
-            "children": []
-          }
-        ]
-      }]
-      const mockedRoutes = [...routes, {
-        "title": "AI开款",
-        "icon": "Plus",
-        "name": "StyleLaunch",
-        "path": "/design/style-launch",
-        "component": "design/styleLaunch",
-        "hidden": false,
-      }]
-      this.menus  = mockedMenus
-      this.routes = mockedRoutes
+      this.menus  = menus
+      this.routes = routes
 
       // 3. 获取积分余额
       try {
@@ -158,10 +105,10 @@ export const useAuthStore = defineStore('auth', {
       }
 
       // 4. 取第一个叶子菜单路径作为首页
-      this.homePath = getFirstLeafPath(mockedMenus) || '/404'
+      this.homePath = getFirstLeafPath(menus) || '/404'
 
       // 5. 动态注册路由
-      const children = mockedRoutes
+      const children = routes
         .filter(route => componentMap[route.component])
         .map(route => ({
           path:      route.path,
@@ -186,8 +133,8 @@ export const useAuthStore = defineStore('auth', {
       })
 
       // 7. 初始化固定首页标签（动态，用该用户实际有权限的第一个菜单）
-      const homeMenu  = findFirstLeafMenu(mockedMenus)
-      const homeRoute = mockedRoutes.find(r => r.path === this.homePath)
+      const homeMenu  = findFirstLeafMenu(menus)
+      const homeRoute = routes.find(r => r.path === this.homePath)
       const { useTabsStore } = await import('@/store/tabs')
       const tabsStore = useTabsStore()
       tabsStore.initHomeTab({
