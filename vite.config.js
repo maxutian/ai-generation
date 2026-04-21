@@ -31,7 +31,7 @@ export default defineConfig({
     port: 3000,
     proxy: {
       '/api': {
-        target: 'http://localhost:8080',
+        target: 'https://ai.zxiangai.com/',
         changeOrigin: true,
       },
     },

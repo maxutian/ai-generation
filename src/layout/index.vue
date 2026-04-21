@@ -148,6 +148,8 @@ const router = useRouter()
 const authStore = useAuthStore()
 const tabsStore = useTabsStore()
 
+console.log(authStore);
+
 const isCollapse = ref(false)
 
 // 当前激活菜单

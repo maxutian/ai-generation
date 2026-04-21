@@ -270,14 +270,17 @@ export async function generateWithReferenceImages({
 /**
  * 限并发地生成 count 张，每完成一张立即触发回调（流式展示效果）。
  * 并发数跟随 TASK_BATCH_SIZE，保证批次内所有请求同时发出。
+ * `prompt` 支持传字符串，或传函数并接收当前任务序号：
+ *   ({ index, zeroBasedIndex, count }) => string
  */
 const MAX_CONCURRENT = Math.min(TASK_BATCH_SIZE, 6)
 
 export async function generateMultiple({
-  model, files, prompt, aspectRatio, resolution, count = 1, onOneFinished,
+  model, files, ossRefPaths = [], prompt, aspectRatio, resolution, count = 1, onOneFinished,
 } = {}) {
   // 参考图只上传一次，后续所有请求复用同一批 ossRefPaths
-  const ossRefPaths = files?.length ? await uploadRefImagesToOss(files) : []
+  const uploadedOssRefPaths = files?.length ? await uploadRefImagesToOss(files) : []
+  const finalOssRefPaths = [...ossRefPaths, ...uploadedOssRefPaths]
 
   const results  = []
   const queue    = Array.from({ length: count }, (_, i) => i)
@@ -286,9 +289,23 @@ export async function generateMultiple({
   async function runNext() {
     if (!queue.length) return
     const i = queue.shift()
-    const settled = await generateWithReferenceImages({ model, ossRefPaths, prompt, aspectRatio, resolution })
+    const taskMeta = {
+      index: i + 1,
+      zeroBasedIndex: i,
+      count,
+    }
+    const taskPrompt = typeof prompt === 'function'
+      ? prompt(taskMeta)
+      : prompt
+    const settled = await generateWithReferenceImages({
+      model,
+      ossRefPaths: finalOssRefPaths,
+      prompt: taskPrompt,
+      aspectRatio,
+      resolution,
+    })
       .then(result => {
-        onOneFinished?.(result, finished++)
+        onOneFinished?.(result, finished++, taskMeta)
         return { status: 'fulfilled', value: result }
       })
       .catch(reason => ({ status: 'rejected', reason }))
