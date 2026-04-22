@@ -62,7 +62,7 @@ export const IMAGE_MODELS = [
     desc:        '最新生图模型',
     speed:       '~60s',
     quality:     3,
-    supportsRes: true,
+    supportsRes: false,
     tag:         '上新',
   },
   // 以下模型暂时禁用，后端保留支持
