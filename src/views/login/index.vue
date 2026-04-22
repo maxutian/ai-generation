@@ -14,24 +14,8 @@
       <!-- 品牌 -->
       <div class="brand">
         <div class="brand-logo">
-          <svg width="32" height="32" viewBox="0 0 36 36" fill="none">
-            <rect width="36" height="36" rx="10" fill="url(#lg)"/>
-            <path d="M18 8 L26 14 L26 22 L18 28 L10 22 L10 14 Z" stroke="white" stroke-width="1.5" fill="none" stroke-linejoin="round"/>
-            <circle cx="18" cy="18" r="3" fill="white"/>
-            <path d="M18 8 L18 15" stroke="white" stroke-width="1.5"/>
-            <path d="M18 21 L18 28" stroke="white" stroke-width="1.5"/>
-            <path d="M10 14 L16.2 17.5" stroke="white" stroke-width="1.5"/>
-            <path d="M19.8 18.5 L26 22" stroke="white" stroke-width="1.5"/>
-            <path d="M10 22 L16.2 18.5" stroke="white" stroke-width="1.5"/>
-            <path d="M19.8 17.5 L26 14" stroke="white" stroke-width="1.5"/>
-            <defs>
-              <linearGradient id="lg" x1="0" y1="0" x2="36" y2="36">
-                <stop offset="0%" stop-color="#3b82f6"/>
-                <stop offset="100%" stop-color="#8b5cf6"/>
-              </linearGradient>
-            </defs>
-          </svg>
-          <span class="brand-name">AI Studio</span>
+          <img :src="logoUrl" alt="ZX-AI 电商辅助系统 Logo" class="brand-logo-image" />
+          <span class="brand-name">ZX-AI 电商辅助系统</span>
         </div>
         <h1 class="brand-headline">用 AI 创作无限可能</h1>
         <p class="brand-sub">文字描述即可生成高质量图片</p>
@@ -95,6 +79,7 @@ import { useRouter, useRoute } from 'vue-router'
 import { User, Lock } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/store/auth'
 import { ElMessage } from 'element-plus'
+import logoUrl from '@/assets/images/logo.png'
 
 const router    = useRouter()
 const route     = useRoute()
@@ -250,6 +235,17 @@ const handleLogin = async () => {
   align-items: center;
   gap: 10px;
   margin-bottom: 20px;
+}
+
+.brand-logo-image {
+  width: 40px;
+  height: 40px;
+  display: block;
+  object-fit: contain;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  padding: 3px;
+  box-sizing: border-box;
 }
 
 .brand-name {

@@ -4,24 +4,8 @@
     <el-aside :width="isCollapse ? '64px' : '220px'" class="sidebar">
       <!-- Logo -->
       <div class="logo" :class="{ collapsed: isCollapse }">
-        <svg class="logo-svg" width="28" height="28" viewBox="0 0 36 36" fill="none">
-          <rect width="36" height="36" rx="9" fill="url(#sidebarLogoGrad)"/>
-          <path d="M18 8 L26 14 L26 22 L18 28 L10 22 L10 14 Z" stroke="white" stroke-width="1.5" fill="none" stroke-linejoin="round"/>
-          <circle cx="18" cy="18" r="3" fill="white"/>
-          <path d="M18 8 L18 15" stroke="white" stroke-width="1.5"/>
-          <path d="M18 21 L18 28" stroke="white" stroke-width="1.5"/>
-          <path d="M10 14 L16.2 17.5" stroke="white" stroke-width="1.5"/>
-          <path d="M19.8 18.5 L26 22" stroke="white" stroke-width="1.5"/>
-          <path d="M10 22 L16.2 18.5" stroke="white" stroke-width="1.5"/>
-          <path d="M19.8 17.5 L26 14" stroke="white" stroke-width="1.5"/>
-          <defs>
-            <linearGradient id="sidebarLogoGrad" x1="0" y1="0" x2="36" y2="36">
-              <stop offset="0%" stop-color="#3b82f6"/>
-              <stop offset="100%" stop-color="#6366f1"/>
-            </linearGradient>
-          </defs>
-        </svg>
-        <span v-if="!isCollapse" class="logo-text">AI Studio</span>
+        <img :src="logoUrl" alt="ZX-AI 电商辅助系统 Logo" class="logo-image" />
+        <span v-if="!isCollapse" class="logo-text">ZX-AI 电商辅助系统</span>
       </div>
 
       <!-- 菜单（从后端动态获取） -->
@@ -142,6 +126,7 @@ import { useAuthStore } from '@/store/auth'
 import { useTabsStore } from '@/store/tabs'
 import { ElMessageBox } from 'element-plus'
 import TabsBar from '@/components/TabsBar.vue'
+import logoUrl from '@/assets/images/logo.png'
 
 const route = useRoute()
 const router = useRouter()
@@ -209,9 +194,16 @@ const handleCommand = async (cmd) => {
   justify-content: center;
 }
 
-.logo-svg {
+.logo-image {
+  width: 28px;
+  height: 28px;
   flex-shrink: 0;
   display: block;
+  object-fit: contain;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  padding: 2px;
+  box-sizing: border-box;
 }
 
 .logo-text {

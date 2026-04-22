@@ -50,9 +50,9 @@
       </div>
     </div>
 
-    <div v-if="selectedAutoShotConfigs.length" class="auto-shot-card-list">
+    <div class="auto-shot-card-list">
       <div
-        v-for="item in selectedAutoShotConfigs"
+        v-for="item in AUTO_SHOT_CONFIGS"
         :key="item.key"
         class="auto-shot-card"
       >
@@ -67,6 +67,15 @@
             <el-tag size="small" :type="getAutoShotStatusType(item.key)">
               {{ getAutoShotStatusText(item.key) }}
             </el-tag>
+            <el-button
+              v-if="autoShotStates[item.key].images.length"
+              size="small"
+              plain
+              :disabled="areAllAutoShotImagesSelected(item.key)"
+              @click="selectAllAutoShotImages(item.key)"
+            >
+              {{ areAllAutoShotImagesSelected(item.key) ? '已全选' : '一键选中' }}
+            </el-button>
             <el-button
               v-if="autoShotStates[item.key].images.length"
               size="small"
@@ -85,14 +94,16 @@
           class="auto-shot-card-empty"
         >
           <div class="auto-shot-card-empty-title">
-            {{ isAutoShotReady(item) ? '等待生成' : '素材未就绪' }}
+            {{
+              !isAutoShotReady(item)
+                ? '素材未就绪'
+                : isAutoShotSelected(item.key)
+                  ? '等待生成'
+                  : '未加入本次生成'
+            }}
           </div>
           <div class="auto-shot-card-empty-text">
-            {{
-              isAutoShotReady(item)
-                ? '点击上方“一键生成”后，这里会按项目回填结果。'
-                : `当前缺少：${getAutoShotMissingInputs(item).join('、')}`
-            }}
+            {{ getAutoShotEmptyText(item) }}
           </div>
         </div>
 
@@ -131,10 +142,7 @@
               </div>
             </div>
             <div class="auto-shot-image-card-foot">
-              <div class="auto-shot-image-card-meta">
-                <span class="auto-shot-image-card-source">{{ item.title }}</span>
-                <span class="auto-shot-image-card-index">第 {{ img.variantIndex }} 张</span>
-              </div>
+              <span class="auto-shot-image-card-source">{{ item.title }}</span>
               <el-button
                 size="small"
                 class="auto-shot-pick-btn"
@@ -144,6 +152,7 @@
               >
                 {{ isDetailSelected(img) ? '已选中' : '选中图片' }}
               </el-button>
+              <span class="auto-shot-image-card-index">第 {{ img.variantIndex }} 张</span>
             </div>
           </div>
 
@@ -182,17 +191,6 @@
           {{ getAutoShotErrorText(item.key) }}
         </div>
       </div>
-    </div>
-
-    <div v-else class="result-empty result-empty--compact">
-      <div class="empty-illustration">
-        <div class="empty-circle c1"></div>
-        <div class="empty-circle c2"></div>
-        <div class="empty-circle c3"></div>
-        <el-icon class="empty-icon"><Picture /></el-icon>
-      </div>
-      <p>勾选需要生成的项目后开始自动化生图</p>
-      <p class="empty-sub">勾选几项，下方就展示几个独立结果卡片</p>
     </div>
 
     <el-image-viewer
@@ -296,18 +294,9 @@ const AUTO_SHOT_CONFIGS = [
       ]
     },
     buildPrompt(ctx) {
-      return [
-        '请将参考图中的盒装展示图和袜子 3D 图融合为一张新的商业场景图。',
-        `背景要求：${ctx.backgroundPrompt}`,
-        '参考图说明：',
-        '1. 第一张参考图是打开包装盒的展示图，用于参考盒型结构、开合方式、角度和陈列关系。',
-        '2. 第二张参考图是袜子 3D 图，用于提取袜子设计、LOGO、配色和材质细节。',
-        '要求：',
-        '1. 包装盒的摆放方式、镜头角度和光影可以在合理范围内随机调整，但盒型结构和袜子设计都要保持一致。',
-        '2. 允许盒子与袜子产生自然的叠加、交错和层次关系，让画面更协调丰满。',
-        '3. 不要改动袜子的 LOGO、颜色、图案和关键细节，不要新增品牌文字或无关道具。',
-        '4. 背景与整体风格需和给定背景词一致，输出为 3:4 竖版电商场景图。',
-      ].join('\n')
+      return `图1中是一个打开的包装盒拍摄图，图2中是一双袜子的3D图，把图1和图2融入。
+        背景是：${ctx.backgroundPrompt}
+        包装盒的摆放方式和拍摄角度可以随机变换以完美适应新图的光影和构图结构，包装盒与新生成的元素可以些许的叠加交错关系，使得画面更加协调，严格按照图一图二的产品100%不变。注意袜子要脚踏实地，不要凌空`
     },
   },
   {
@@ -317,11 +306,11 @@ const AUTO_SHOT_CONFIGS = [
     count: 8,
     aspectRatio: '3:4',
     resolution: '2K',
-    dependencies: ['3D脚模图'],
-    summary: '男模上脚，只露脚部，保留袜口与 LOGO。',
+    dependencies: ['双脚袜子3D图'],
+    summary: '男模上脚，保留袜口与 LOGO。',
     getMissing(ctx) {
       const missing = []
-      if (!collectOssPaths(ctx.assets.footModel3d).length) missing.push('3D脚模图')
+      if (!collectOssPaths(ctx.assets.footModel3d).length) missing.push('双脚袜子3D图')
       return missing
     },
     getOssPaths(ctx) {
@@ -332,7 +321,7 @@ const AUTO_SHOT_CONFIGS = [
         '请基于参考图中的脚模袜子图生成一张男模脚部场景图。',
         `背景要求：${ctx.backgroundPrompt}`,
         '要求：',
-        '1. 模特为站立姿态的亚洲成年男性，只展示脚部和少量腿部，不要出现完整人物。',
+        '1. 模特为站立或者坐着姿态的亚洲成年男性，只展示脚部和腿部，不要出现完整人物。',
         '2. 袜筒不要过高，保持短袜比例自然；袜子需要真实穿在脚上，不能变形成船袜或长袜。',
         '3. 严格保留参考图中的袜子 LOGO、配色、花纹、脚跟和袜口等细节。',
         '4. 背景氛围、光影和构图要与背景词一致，画面高级、干净、适合商业展示。',
@@ -346,26 +335,20 @@ const AUTO_SHOT_CONFIGS = [
     count: 4,
     aspectRatio: '3:4',
     resolution: '2K',
-    dependencies: ['齐色3D图'],
+    dependencies: ['齐色平铺图'],
     summary: '多袜卷叠陈列，强调层次感。',
     getMissing(ctx) {
       const missing = []
-      if (!collectOssPaths(ctx.assets.horizon3d).length) missing.push('齐色3D图')
+      if (!collectOssPaths(ctx.assets.horizonLayout).length) missing.push('齐色平铺图')
       return missing
     },
     getOssPaths(ctx) {
-      return collectOssPaths(ctx.assets.horizon3d).slice(0, 6)
+      return collectOssPaths(ctx.assets.horizonLayout).slice(0, 6)
     },
     buildPrompt(ctx) {
-      return [
-        '请基于参考图中的多双袜子生成一张创意堆叠展示图。',
-        `背景要求：${ctx.backgroundPrompt}`,
-        '要求：',
-        '1. 将画面中的袜子改为更有设计感的陈列方式，可以卷曲、折叠、堆叠或摆放在展示台上，但不能悬空飞起。',
-        '2. 可以调整组合方式、前后层次和展示角度，让画面更协调，并体现轻奢感和品牌展示感。',
-        '3. 严格保留所有袜子的图案、LOGO、颜色和关键细节，不要丢失单只袜子的设计信息。',
-        '4. 输出为 3:4 竖版场景图，整体色调与背景词协调，光影自然。',
-      ].join('\n')
+      return `
+        参考齐色平铺图，帮我随机改为其他的展示方式、拍摄角度,要求：袜子是要卷曲的状态，也可以折叠，摆放在展示台上(注意不要悬空飞起)。背景是：${ctx.backgroundPrompt}
+        额外要求：“袜子可以随机改变组合和配列方式、以及展示方式，与场景的搭配和融合更加协调，看起来更有轻奢大牌的风格”，注意，要严格保留袜子的网眼、LOGO、颜色要与原图中的袜子保持一致。`
     },
   },
   {
@@ -386,14 +369,7 @@ const AUTO_SHOT_CONFIGS = [
       return collectOssPaths(ctx.assets.sock3d).slice(0, 1)
     },
     buildPrompt() {
-      return [
-        '请根据参考图中的袜子产品生成一张面料细节海报。',
-        '要求：',
-        '1. 画面要重点表现袜子的织物纹理、面料触感和局部结构，可适度做微距特写和画布化展示。',
-        '2. 整体光感要有明显对比，但画面仍需柔和高级，不要过度锐化或脏乱。',
-        '3. 最终色调需尽量贴近原图产品，不要改变配色、LOGO 和图案。',
-        '4. 不要出现额外文案、水印或边框，输出为 3:4 竖版电商面料图。',
-      ].join('\n')
+      return '根据图中的产品，生成一张铺满画布的面料图片，光感和整体感觉需要有强烈对比度，画面柔和，最终生成的整体色调要与原图保持差不多。'
     },
   },
   {
@@ -422,6 +398,27 @@ const AUTO_SHOT_CONFIGS = [
         '3. 整体光感要有明显对比和科技氛围，同时保持画面柔和、干净、适合详情页展示。',
         '4. 最终色调尽量与原图接近，不要出现额外文案、水印或边框，输出为 3:4 竖版科技卖点图。',
       ].join('\n')
+    },
+  },
+  {
+    key: 'artPoster',
+    step: '第十三步',
+    title: '艺术海报',
+    count: 4,
+    aspectRatio: '3:4',
+    resolution: '2K',
+    dependencies: ['袜子3D图'],
+    summary: '高冲击力广告海报，突出棉质与清新透气感。',
+    getMissing(ctx) {
+      const missing = []
+      if (!collectOssPaths(ctx.assets.sock3d).length) missing.push('袜子3D图')
+      return missing
+    },
+    getOssPaths(ctx) {
+      return collectOssPaths(ctx.assets.sock3d).slice(0, 1)
+    },
+    buildPrompt() {
+      return '图中是一双棉材质的袜子，帮我生成一个高冲击力的广告海报，背景为干净、简约或高对比度，【产品】是居中、光线锐利且细节丰富，周围，超现实的风格化视觉元素向外爆发、超现实主义的构图和审美，背景浅灰色朦胧渐变；（旁有小白花）；背后有一大朵棉花、和一些叶子以及棉花。柔和暖调漫射光，生成的元素和背景需要匹配符合原产品的颜色和特性，细节超级丰富，大师级作品，整体风格清新透气，袜子的摆放方式和拍摄角度可以随机变换以完美适应新图的光影和构图结构，袜子与新生成的元素可以些许的叠加交错关系，使得画面更加协调'
     },
   },
 ]
@@ -558,9 +555,25 @@ function isAutoShotReady(config) {
   return getAutoShotMissingInputs(config).length === 0
 }
 
+function isAutoShotSelected(key) {
+  return selectedAutoShotKeys.value.includes(key)
+}
+
 function getAutoShotDependencyStatus(config) {
   const missing = getAutoShotMissingInputs(config)
   return missing.length ? `缺少：${missing.join('、')}` : '素材已就绪'
+}
+
+function getAutoShotEmptyText(config) {
+  if (!isAutoShotReady(config)) {
+    return `当前缺少：${getAutoShotMissingInputs(config).join('、')}`
+  }
+
+  if (!isAutoShotSelected(config.key)) {
+    return '勾选上方模块后，该区域会在自动生成时回填结果。'
+  }
+
+  return '点击上方“一键生成”后，这里会按项目回填结果。'
 }
 
 function buildSelectedDetailImages(selectedIds = props.selectedImageIds) {
@@ -585,6 +598,26 @@ function toggleDetailSelection(image) {
   } else {
     nextSelectedIds.add(image.id)
   }
+
+  emitDetailSelection(Array.from(nextSelectedIds))
+}
+
+function areAllAutoShotImagesSelected(key) {
+  const images = Array.isArray(autoShotStates[key]?.images) ? autoShotStates[key].images : []
+  const selectableImages = images.filter(image => image?.id)
+  return Boolean(
+    selectableImages.length
+    && selectableImages.every(image => selectedImageIdSet.value.has(image.id))
+  )
+}
+
+function selectAllAutoShotImages(key) {
+  const images = Array.isArray(autoShotStates[key]?.images) ? autoShotStates[key].images : []
+  const nextSelectedIds = new Set(selectedImageIdSet.value)
+
+  images.forEach(image => {
+    if (image?.id) nextSelectedIds.add(image.id)
+  })
 
   emitDetailSelection(Array.from(nextSelectedIds))
 }
@@ -1101,17 +1134,10 @@ watch(
 
 .auto-shot-image-card-foot {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 10px 12px 12px;
-}
-
-.auto-shot-image-card-meta {
-  min-width: 0;
-  display: flex;
   flex-direction: column;
-  gap: 4px;
+  align-items: stretch;
+  gap: 8px;
+  padding: 10px 12px 12px;
 }
 
 .auto-shot-image-card-source,
@@ -1133,7 +1159,8 @@ watch(
 }
 
 .auto-shot-pick-btn {
-  flex: none;
+  width: 100%;
+  margin: 0;
 }
 
 .result-card {
