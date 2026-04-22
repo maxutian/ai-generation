@@ -1,7 +1,7 @@
 <template>
   <div class="foot-model-3d-panel">
     <div class="foot-model-3d-field">
-      <div v-if="isGenerating || images.length" class="foot-model-3d-grid">
+      <div v-if="showResultGrid" class="foot-model-3d-grid">
         <div
           v-for="img in images"
           :key="img.id"
@@ -36,6 +36,12 @@
           </div>
         </div>
 
+        <ManualResultUploadCard
+          v-if="showManualUploadEntry && !isGenerating"
+          :loading="isUploadingManualResults"
+          @change="handleManualResultUpload"
+        />
+
         <div
           v-for="i in remainingLoadingCount"
           :key="`foot-model-3d-running-${i}`"
@@ -56,7 +62,7 @@
             type="primary"
             plain
             class="foot-model-3d-generate-btn"
-            :disabled="!canGenerate || isGenerating"
+            :disabled="!canGenerate || isGenerating || isUploadingManualResults"
             :loading="isGenerating"
             @click="handleGenerate"
           >
@@ -82,6 +88,8 @@ import { computed, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { generateMultiple } from '@/api/imageStudio'
 import { useAuthStore } from '@/store/auth'
+import { createManualResultImage } from '@/utils/manualResultUpload'
+import ManualResultUploadCard from './manual-result-upload-card.vue'
 
 const emit = defineEmits(['selection-change'])
 
@@ -110,6 +118,14 @@ const props = defineProps({
     type: Number,
     default: 0,
   },
+  canUploadManually: {
+    type: Boolean,
+    default: false,
+  },
+  showManualUploadCard: {
+    type: Boolean,
+    default: true,
+  },
 })
 
 const authStore = useAuthStore()
@@ -120,6 +136,7 @@ const isGenerating = ref(false)
 const successCount = ref(0)
 const generateTarget = ref(0)
 const requestToken = ref(0)
+const manualResultUploadCount = ref(0)
 
 const previewVisible = ref(false)
 const previewUrlList = ref([])
@@ -131,13 +148,20 @@ const sock3dReference = computed(() =>
 const remainingLoadingCount = computed(() =>
   Math.max(generateTarget.value - successCount.value, 0)
 )
+const isUploadingManualResults = computed(() => manualResultUploadCount.value > 0)
+const showManualUploadEntry = computed(() =>
+  props.canUploadManually && props.showManualUploadCard
+)
+const showResultGrid = computed(() =>
+  Boolean(isGenerating.value || isUploadingManualResults.value || images.value.length || showManualUploadEntry.value)
+)
 const canGenerate = computed(() =>
   Boolean(sock3dReference.value)
 )
 const generateTooltipText = computed(() =>
   sock3dReference.value
-    ? '必要条件：已选中袜子3D图'
-    : '必要条件：已选中袜子3D图。当前缺少：袜子3D图'
+    ? '生成双脚袜子3D图的必要条件：已选中袜子3D图'
+    : '生成双脚袜子3D图的必要条件：已选中袜子3D图。当前缺少：袜子3D图'
 )
 const selectedImage = computed(() =>
   images.value.find(image => image.id === selectedImageId.value) || null
@@ -157,6 +181,7 @@ function normalizeRestoredImages(selection) {
 function applyRestoredSelection() {
   const restoredImages = normalizeRestoredImages(props.restoredSelection)
   requestToken.value += 1
+  manualResultUploadCount.value = 0
   images.value = restoredImages
   selectedImageId.value = restoredImages[0]?.id || ''
   successCount.value = restoredImages.length
@@ -167,25 +192,45 @@ function applyRestoredSelection() {
 
 function buildPrompt() {
   return [
-    `请仅基于已选中的3D袜子参考图生成脚模图，脚模为亚洲成年男性。将3d参考图中的袜子生成为2只。角度为左侧10度，注意袜子的大小比例不能失调，最终效果袜子的表面要非常平整自然，去除所有不自然的褶皱的同时仍需保留袜子本身的质感和细节，
+    `请仅基于已选中的3D袜子参考图生成脚模图，只要生成被脚撑开的样子，不要生成人体。将3d参考图中的袜子生成为2只。角度为左侧10度，注意袜子的大小比例不能失调，最终效果袜子的表面要非常平整自然，去除所有不自然的褶皱的同时仍需保留袜子本身的质感和细节，
     保留原图的袜口、LOGO、脚跟等所有细节，以上所有细节都必须与原图完全一致，注意该商品为男款，两只脚略微分开，最终生成的袜子为2只，`,
   ].join('\n')
 }
 
-function clearResults() {
-  requestToken.value += 1
-  images.value = []
-  selectedImageId.value = ''
-  successCount.value = 0
-  generateTarget.value = 0
-  isGenerating.value = false
-  previewVisible.value = false
+function getNextVariantIndex() {
+  return images.value.reduce((max, image) => Math.max(max, Number(image?.variantIndex) || 0), 0) + 1
+}
+
+async function handleManualResultUpload(file, options = {}) {
+  if (!props.canUploadManually || !file?.raw) return
+
+  const currentToken = requestToken.value
+  manualResultUploadCount.value += 1
+
+  try {
+    const uploadedImage = await createManualResultImage(file, {
+      idPrefix: 'foot-model-3d-manual',
+    })
+
+    if (!uploadedImage || currentToken !== requestToken.value) return
+
+    uploadedImage.variantIndex = getNextVariantIndex()
+    images.value.push(uploadedImage)
+    if (options.autoSelect) {
+      selectedImageId.value = uploadedImage.id
+    }
+    return uploadedImage
+  } catch (err) {
+    ElMessage.error(err.message || '结果图上传失败，请重试')
+  } finally {
+    manualResultUploadCount.value = Math.max(manualResultUploadCount.value - 1, 0)
+  }
 }
 
 const handleGenerate = async () => {
   if (!canGenerate.value || isGenerating.value) return
   if (!sock3dReference.value?.ossPath) {
-    ElMessage.error('请先选中袜子3D图后再生成')
+    ElMessage.error('请先选中袜子3D图后再生成双脚袜子3D图')
     return
   }
 
@@ -221,11 +266,11 @@ const handleGenerate = async () => {
 
     const failedCount = settledResults.filter(item => item.status === 'rejected').length
     if (failedCount > 0) {
-      ElMessage.warning(`3d脚模图生成完成，其中 ${failedCount} 张失败`)
+      ElMessage.warning(`双脚袜子3D图生成完成，其中 ${failedCount} 张失败`)
     }
   } catch (err) {
     if (currentToken !== requestToken.value) return
-    ElMessage.error(err.message || '3d脚模图生成失败，请稍后重试')
+    ElMessage.error(err.message || '双脚袜子3D图生成失败，请稍后重试')
   } finally {
     if (currentToken === requestToken.value) {
       isGenerating.value = false
@@ -254,10 +299,8 @@ const removeImage = (id) => {
   }
 }
 
-watch(() => sock3dReference.value?.id, (current, previous) => {
-  if (current !== previous) {
-    clearResults()
-  }
+defineExpose({
+  uploadManualResult: handleManualResultUpload,
 })
 
 watch(() => props.restoreVersion, () => {

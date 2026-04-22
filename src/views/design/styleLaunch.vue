@@ -514,7 +514,7 @@ const detailTabList = [
   { name: 'sockBox', label: '袜子盒装图', component: SockBox },
   { name: 'sock3d', label: '袜子3D图', component: Sock3d },
   { name: 'horizon3d', label: '齐色3D图', component: Horizon3d },
-  { name: 'footModel3d', label: '3D脚模图', component: FootModel3d },
+  { name: 'footModel3d', label: '双脚袜子3D图', component: FootModel3d },
 ]
 const activeDetailTab = ref(detailTabList[0].name)
 const detailSelectedImages = reactive(

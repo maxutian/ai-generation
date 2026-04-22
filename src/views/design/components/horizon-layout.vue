@@ -91,7 +91,7 @@
         </div>
       </div>
 
-      <div v-if="isGenerating || images.length" class="horizon-layout-grid">
+      <div v-if="showResultGrid" class="horizon-layout-grid">
         <div
           v-for="img in images"
           :key="img.id"
@@ -126,6 +126,12 @@
           </div>
         </div>
 
+        <ManualResultUploadCard
+          v-if="showManualUploadEntry && !isGenerating"
+          :loading="isUploadingManualResults"
+          @change="handleManualResultUpload"
+        />
+
         <div
           v-for="i in remainingLoadingCount"
           :key="`horizon-layout-running-${i}`"
@@ -145,7 +151,7 @@
         type="primary"
         plain
         class="horizon-layout-generate-btn"
-        :disabled="!canGenerate || isGenerating"
+        :disabled="!canGenerate || isGenerating || isUploadingManualResults"
         :loading="isGenerating"
         @click="handleGenerate"
       >
@@ -171,6 +177,8 @@ import { ElMessage } from 'element-plus'
 import { generateMultiple, MAX_REFERENCE_IMAGES } from '@/api/imageStudio'
 import { useAuthStore } from '@/store/auth'
 import { compressImage } from '@/utils/imageCompress'
+import { createManualResultImage } from '@/utils/manualResultUpload'
+import ManualResultUploadCard from './manual-result-upload-card.vue'
 
 const emit = defineEmits(['selection-change'])
 
@@ -203,6 +211,14 @@ const props = defineProps({
     type: Number,
     default: 0,
   },
+  canUploadManually: {
+    type: Boolean,
+    default: false,
+  },
+  showManualUploadCard: {
+    type: Boolean,
+    default: true,
+  },
 })
 
 const authStore = useAuthStore()
@@ -215,6 +231,7 @@ const successCount = ref(0)
 const generateTarget = ref(0)
 const requestToken = ref(0)
 const productReferenceFiles = ref([])
+const manualResultUploadCount = ref(0)
 
 const previewVisible = ref(false)
 const previewUrlList = ref([])
@@ -238,6 +255,13 @@ const canGenerate = computed(() =>
 const remainingLoadingCount = computed(() =>
   Math.max(generateTarget.value - successCount.value, 0)
 )
+const isUploadingManualResults = computed(() => manualResultUploadCount.value > 0)
+const showManualUploadEntry = computed(() =>
+  props.canUploadManually && props.showManualUploadCard
+)
+const showResultGrid = computed(() =>
+  Boolean(isGenerating.value || isUploadingManualResults.value || images.value.length || showManualUploadEntry.value)
+)
 const selectedImage = computed(() =>
   images.value.find(image => image.id === selectedImageId.value) || null
 )
@@ -256,6 +280,7 @@ function normalizeRestoredImages(selection) {
 function applyRestoredSelection() {
   const restoredImages = normalizeRestoredImages(props.restoredSelection)
   requestToken.value += 1
+  manualResultUploadCount.value = 0
   images.value = restoredImages
   selectedImageId.value = restoredImages[0]?.id || ''
   successCount.value = restoredImages.length
@@ -289,16 +314,6 @@ function buildPrompt() {
     '3. 不要出现开版模板、标注线、文字、尺寸信息、模特、包装或复杂场景。',
     '4. 画面保持简洁，背景干净，默认为浅灰色明亮背景，摄影棚质感。突出袜子本身的齐色和平铺展示效果。',
   ].join('\n')
-}
-
-function clearResults() {
-  requestToken.value += 1
-  images.value = []
-  selectedImageId.value = ''
-  successCount.value = 0
-  generateTarget.value = 0
-  isGenerating.value = false
-  previewVisible.value = false
 }
 
 function revokeProductReferencePreview(file) {
@@ -365,14 +380,42 @@ function removeProductReferenceFile(index) {
   if (!target) return
   revokeProductReferencePreview(target)
   productReferenceFiles.value.splice(index, 1)
-  clearResults()
 }
 
 function clearProductReferenceFiles() {
   if (manualReferenceCount.value) {
     productReferenceFiles.value.forEach(revokeProductReferencePreview)
     productReferenceFiles.value = []
-    clearResults()
+  }
+}
+
+function getNextVariantIndex() {
+  return images.value.reduce((max, image) => Math.max(max, Number(image?.variantIndex) || 0), 0) + 1
+}
+
+async function handleManualResultUpload(file, options = {}) {
+  if (!props.canUploadManually || !file?.raw) return
+
+  const currentToken = requestToken.value
+  manualResultUploadCount.value += 1
+
+  try {
+    const uploadedImage = await createManualResultImage(file, {
+      idPrefix: 'horizon-layout-manual',
+    })
+
+    if (!uploadedImage || currentToken !== requestToken.value) return
+
+    uploadedImage.variantIndex = getNextVariantIndex()
+    images.value.push(uploadedImage)
+    if (options.autoSelect) {
+      selectedImageId.value = uploadedImage.id
+    }
+    return uploadedImage
+  } catch (err) {
+    ElMessage.error(err.message || '结果图上传失败，请重试')
+  } finally {
+    manualResultUploadCount.value = Math.max(manualResultUploadCount.value - 1, 0)
   }
 }
 
@@ -456,16 +499,8 @@ const removeImage = (id) => {
   }
 }
 
-watch(() => baseReference.value?.id, (current, previous) => {
-  if (!showProductReferenceForm.value && current !== previous) {
-    clearResults()
-  }
-})
-
-watch(showProductReferenceForm, (current, previous) => {
-  if (current !== previous) {
-    clearResults()
-  }
+defineExpose({
+  uploadManualResult: handleManualResultUpload,
 })
 
 watch(() => props.restoreVersion, () => {

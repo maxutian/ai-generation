@@ -48,7 +48,7 @@
         </div>
       </div>
 
-      <div v-if="isGenerating || images.length" class="sock-3d-grid">
+      <div v-if="showResultGrid" class="sock-3d-grid">
         <div
           v-for="img in images"
           :key="img.id"
@@ -83,6 +83,12 @@
           </div>
         </div>
 
+        <ManualResultUploadCard
+          v-if="showManualUploadEntry && !isGenerating"
+          :loading="isUploadingManualResults"
+          @change="handleManualResultUpload"
+        />
+
         <div
           v-for="i in remainingLoadingCount"
           :key="`sock-3d-running-${i}`"
@@ -101,7 +107,7 @@
         type="primary"
         plain
         class="sock-3d-generate-btn"
-        :disabled="!canGenerate || isGenerating"
+        :disabled="!canGenerate || isGenerating || isUploadingManualResults"
         :loading="isGenerating"
         @click="handleGenerate"
       >
@@ -126,6 +132,8 @@ import { ElMessage } from 'element-plus'
 import { generateMultiple } from '@/api/imageStudio'
 import { useAuthStore } from '@/store/auth'
 import { compressImage } from '@/utils/imageCompress'
+import { createManualResultImage } from '@/utils/manualResultUpload'
+import ManualResultUploadCard from './manual-result-upload-card.vue'
 
 const emit = defineEmits(['selection-change'])
 const MAX_MANUAL_REFERENCE_IMAGES = 1
@@ -159,10 +167,18 @@ const props = defineProps({
     type: Number,
     default: 0,
   },
+  canUploadManually: {
+    type: Boolean,
+    default: false,
+  },
+  showManualUploadCard: {
+    type: Boolean,
+    default: true,
+  },
 })
 
 const authStore = useAuthStore()
-const DEFAULT_MANUAL_PROMPT = '将袜子的展示形态变为3D造型，要有C4D建模的完美感，角度为左侧10度，注意袜子的大小比例不能失调，面料细节100%严格保留，最终效果袜子的表面要非常平整自然，去除所有不自然的褶皱的同时仍需保留袜子本身的质感和细节，保留原图的袜口、LOGO、脚跟等所有细节，以上所有细节都必须与原图完全一致，注意该商品为男款，最终生成的袜子为一只'
+const DEFAULT_MANUAL_PROMPT = '将袜子的展示形态变为3D造型，要有C4D建模的完美感，角度为左侧10度，注意袜子的大小比例不能失调，面料细节100%严格保留，最终效果袜子的表面要非常平整自然，去除所有不自然的褶皱的同时仍需保留袜子本身的质感和细节，保留原图的袜口、LOGO、脚跟、款式等所有细节，以上所有细节都必须与原图完全一致，注意该商品为男款，最终生成的袜子为一只'
 
 const images = ref(normalizeRestoredImages(props.restoredSelection))
 const selectedImageId = ref(images.value[0]?.id || '')
@@ -171,6 +187,7 @@ const successCount = ref(0)
 const generateTarget = ref(0)
 const requestToken = ref(0)
 const manualProductReferenceFile = ref(null)
+const manualResultUploadCount = ref(0)
 
 const previewVisible = ref(false)
 const previewUrlList = ref([])
@@ -191,6 +208,13 @@ const canGenerate = computed(() =>
 const remainingLoadingCount = computed(() =>
   Math.max(generateTarget.value - successCount.value, 0)
 )
+const isUploadingManualResults = computed(() => manualResultUploadCount.value > 0)
+const showManualUploadEntry = computed(() =>
+  props.canUploadManually && props.showManualUploadCard
+)
+const showResultGrid = computed(() =>
+  Boolean(isGenerating.value || isUploadingManualResults.value || images.value.length || showManualUploadEntry.value)
+)
 const selectedImage = computed(() =>
   images.value.find(image => image.id === selectedImageId.value) || null
 )
@@ -209,6 +233,7 @@ function normalizeRestoredImages(selection) {
 function applyRestoredSelection() {
   const restoredImages = normalizeRestoredImages(props.restoredSelection)
   requestToken.value += 1
+  manualResultUploadCount.value = 0
   images.value = restoredImages
   selectedImageId.value = restoredImages[0]?.id || ''
   successCount.value = restoredImages.length
@@ -223,34 +248,15 @@ function buildPrompt() {
       '请基于上传的实物参考图生成袜子3D效果图。',
       
       '要求：',
-      '1. 严格保留实物参考图中的袜子主图案、配色关系、花纹分布、Logo、织法和工艺细节，不能改变设计主题。',
-      '2. 将参考图中的袜子转化为高质量 3D 产品图，每张效果图中只包含一只袜子，适合商品展示和方案确认。',
-      '3. 输出为 1:1 正方形构图，立体造型自然，材质质感真实，光影干净，整体画面精致。',
-      '4. 不要出现包装盒、脚模、真人模特、鞋子或复杂场景；如用户 prompt 未指定背景，则使用明亮简洁的灰色摄影棚背景。',
-      '5. 最终效果中的袜子表面要平整自然，避免夸张变形或多余褶皱，同时保留袜口、Logo、脚跟等关键细节。',
-      `6. ${DEFAULT_MANUAL_PROMPT}`,
+      `1. ${DEFAULT_MANUAL_PROMPT}`,
     ].join('\n')
   }
 
   return [
     '请基于参考图中的袜子开版图，生成袜子3D效果图。每张效果图中只包含一只袜子，颜色从开版图中随机选取',
     '要求：',
-    '1. 严格保留袜子的主图案、配色关系、花纹分布和工艺细节，不能改变设计主题。',
-    '2. 输出为 1:1 正方形高质量 3D 产品图，立体感强，适合商品展示和方案确认。',
-    '3. 不要出现开版模板、标注线、包装盒、脚模、真人模特、鞋子或复杂场景。',
-    '4. 画面背景干净，材质质感真实，默认为浅灰色明亮背景，摄影棚质感。突出袜子本身的立体形态与设计细节。',
-    `5. ${DEFAULT_MANUAL_PROMPT}`
+    `1. ${DEFAULT_MANUAL_PROMPT}`
   ].join('\n')
-}
-
-function clearResults() {
-  requestToken.value += 1
-  images.value = []
-  selectedImageId.value = ''
-  successCount.value = 0
-  generateTarget.value = 0
-  isGenerating.value = false
-  previewVisible.value = false
 }
 
 function revokeReferencePreview(file) {
@@ -281,16 +287,42 @@ async function handleManualProductReferenceChange(file) {
 }
 
 function clearManualReferenceFile(targetRef) {
-  const hadFile = Boolean(targetRef.value)
   revokeReferencePreview(targetRef.value)
   targetRef.value = null
-  if (hadFile) {
-    clearResults()
-  }
 }
 
 function clearManualProductReferenceFile() {
   clearManualReferenceFile(manualProductReferenceFile)
+}
+
+function getNextVariantIndex() {
+  return images.value.reduce((max, image) => Math.max(max, Number(image?.variantIndex) || 0), 0) + 1
+}
+
+async function handleManualResultUpload(file, options = {}) {
+  if (!props.canUploadManually || !file?.raw) return
+
+  const currentToken = requestToken.value
+  manualResultUploadCount.value += 1
+
+  try {
+    const uploadedImage = await createManualResultImage(file, {
+      idPrefix: 'sock-3d-manual',
+    })
+
+    if (!uploadedImage || currentToken !== requestToken.value) return
+
+    uploadedImage.variantIndex = getNextVariantIndex()
+    images.value.push(uploadedImage)
+    if (options.autoSelect) {
+      selectedImageId.value = uploadedImage.id
+    }
+    return uploadedImage
+  } catch (err) {
+    ElMessage.error(err.message || '结果图上传失败，请重试')
+  } finally {
+    manualResultUploadCount.value = Math.max(manualResultUploadCount.value - 1, 0)
+  }
 }
 
 const handleGenerate = async () => {
@@ -373,16 +405,8 @@ const removeImage = (id) => {
   }
 }
 
-watch(() => baseReference.value?.id, (current, previous) => {
-  if (!isManualMode.value && current !== previous) {
-    clearResults()
-  }
-})
-
-watch(isManualMode, (current, previous) => {
-  if (current !== previous) {
-    clearResults()
-  }
+defineExpose({
+  uploadManualResult: handleManualResultUpload,
 })
 
 watch(() => props.restoreVersion, () => {

@@ -59,10 +59,21 @@
                 :value="item.id"
               >
                 <div class="saved-style-option">
-                  <div class="saved-style-option-name">{{ item.name || '未命名新款' }}</div>
-                  <div class="saved-style-option-meta">
-                    {{ formatSavedStyleTime(item.createdAt) }}
+                  <div class="saved-style-option-main">
+                    <div class="saved-style-option-name">{{ item.name || '未命名新款' }}</div>
+                    <div class="saved-style-option-meta">
+                      {{ formatSavedStyleTime(item.createdAt) }}
+                    </div>
                   </div>
+                  <button
+                    type="button"
+                    class="saved-style-option-delete"
+                    title="删除该条已有数据"
+                    @mousedown.stop.prevent
+                    @click.stop.prevent="handleSavedStyleDelete(item)"
+                  >
+                    <el-icon><Delete /></el-icon>
+                  </button>
                 </div>
               </el-option>
             </el-select>
@@ -106,6 +117,28 @@
                       +{{ getDetailSelectedExtraCount(tab.name) }}
                     </div>
                   </div>
+                  <div
+                    v-else-if="isDetailManualUploadLoading(tab.name)"
+                    class="detail-selected-preview detail-selected-preview--empty detail-selected-preview--loading"
+                  >
+                    <span class="detail-selected-upload-spinner"></span>
+                    <span>上传中</span>
+                  </div>
+                  <el-upload
+                    v-else-if="tab.name !== 'backgroundPrompt'"
+                    class="detail-selected-preview detail-selected-upload"
+                    :auto-upload="false"
+                    accept="image/*"
+                    :show-file-list="false"
+                    :disabled="isDetailManualUploadLoading(tab.name)"
+                    :on-change="file => handleDetailManualUpload(tab.name, file)"
+                  >
+                    <div class="detail-selected-upload-body">
+                      <el-icon><Picture /></el-icon>
+                      <span>未选中</span>
+                      <span class="detail-selected-upload-hint">点击上传</span>
+                    </div>
+                  </el-upload>
                   <div v-else class="detail-selected-preview detail-selected-preview--empty">
                     <el-icon><Picture /></el-icon>
                     <span>未选中</span>
@@ -134,6 +167,8 @@
                 <component
                   v-else
                   :is="activeDetailComponent"
+                  ref="activeDetailComponentRef"
+                  mode="manual"
                   :key="activeDetailTab"
                   v-bind="activeDetailProps"
                   @selection-change="handleDetailSelectionChange(activeDetailTab, $event)"
@@ -185,9 +220,9 @@ defineOptions({ name: 'DesignProductShot' })
 
 import { computed, nextTick, onActivated, onMounted, reactive, ref, watch } from 'vue'
 import JSZip from 'jszip'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { IMAGE_MODELS } from '@/api/imageStudio'
-import { Picture } from '@element-plus/icons-vue'
+import { Delete, Picture } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/store/auth'
 import BackgroundPrompt from './components/background-prompt.vue'
 import FinalImageConfirmation from './components/final-image-confirmation.vue'
@@ -218,13 +253,14 @@ const detailMaterialList = ref([])
 const detailBackgroundColor = ref('#FFFFFF')
 const isExportingDetailImage = ref(false)
 const isDownloadingFinalImages = ref(false)
+const activeDetailComponentRef = ref(null)
 
 const detailTabList = [
   { name: 'horizonLayout', label: '齐色平铺图', component: HorizonLayout },
   { name: 'sockBox', label: '袜子盒装图', component: SockBox },
   { name: 'sock3d', label: '袜子3D图', component: Sock3d },
   { name: 'horizon3d', label: '齐色3D图', component: Horizon3d },
-  { name: 'footModel3d', label: '3D脚模图', component: FootModel3d },
+  { name: 'footModel3d', label: '双脚袜子3D图', component: FootModel3d },
   { name: 'backgroundPrompt', label: '背景词' },
 ]
 
@@ -242,6 +278,12 @@ const detailRestoredSelections = reactive(
   }, {})
 )
 const detailRestoreVersion = ref(0)
+const detailManualUploadLoading = reactive(
+  detailTabList.reduce((acc, tab) => {
+    acc[tab.name] = false
+    return acc
+  }, {})
+)
 
 const isAdmin = computed(() =>
   authStore.roles?.includes('admin') || authStore.roles?.includes('editor-preview')
@@ -293,9 +335,11 @@ const activeDetailProps = computed(() => {
     resolution: DEFAULT_DETAIL_RESOLUTION,
     restoredSelection: detailRestoredSelections[activeDetailTab.value],
     restoreVersion: detailRestoreVersion.value,
+    canUploadManually: true,
+    showManualUploadCard: false,
   }
 
-  if (['horizonLayout', 'sockBox', 'sock3d', 'horizon3d'].includes(activeDetailTab.value)) {
+  if (['horizonLayout', 'sockBox', 'sock3d'].includes(activeDetailTab.value)) {
     props.mode = 'manual'
   }
 
@@ -423,6 +467,10 @@ function getDetailSelectedExtraCount(tabName) {
   return Math.max(getDetailSelectionList(tabName).length - 1, 0)
 }
 
+function isDetailManualUploadLoading(tabName) {
+  return Boolean(detailManualUploadLoading[tabName])
+}
+
 function normalizePreviewList(listRef) {
   if (Array.isArray(listRef)) return listRef.filter(item => item?.url)
   return []
@@ -451,6 +499,31 @@ function openDetailSelectedPreview(selection) {
   previewUrlList.value = list.map(item => item.url)
   previewIndex.value = 0
   previewVisible.value = true
+}
+
+async function handleDetailManualUpload(tabName, file) {
+  if (!tabName || tabName === 'backgroundPrompt' || !file?.raw) return
+  if (detailManualUploadLoading[tabName]) return
+
+  detailManualUploadLoading[tabName] = true
+
+  try {
+    if (activeDetailTab.value !== tabName) {
+      activeDetailTab.value = tabName
+    }
+
+    await nextTick()
+
+    const uploadManualResult = activeDetailComponentRef.value?.uploadManualResult
+    if (typeof uploadManualResult !== 'function') {
+      ElMessage.error('当前模块暂不支持手动上传')
+      return
+    }
+
+    await uploadManualResult(file, { autoSelect: true })
+  } finally {
+    detailManualUploadLoading[tabName] = false
+  }
 }
 
 function handleDetailSelectionChange(tabName, image) {
@@ -557,6 +630,13 @@ function readSavedStylesFromStorage() {
   }
 }
 
+function writeSavedStylesToStorage(list) {
+  localStorage.setItem(
+    SAVED_STYLE_STORAGE_KEY,
+    JSON.stringify(Array.isArray(list) ? list : [])
+  )
+}
+
 function normalizeSavedImage(image) {
   if (!image?.url) return null
 
@@ -652,6 +732,43 @@ async function handleSavedStyleChange(styleId) {
 function handleSavedStyleDropdownVisibleChange(visible) {
   if (visible) {
     loadSavedStyles()
+  }
+}
+
+async function handleSavedStyleDelete(item) {
+  if (!item?.id) return
+
+  const styleName = String(item.name || '未命名新款').trim() || '未命名新款'
+
+  try {
+    await ElMessageBox.confirm(
+      `删除后将无法恢复，确认删除“${styleName}”吗？`,
+      '删除已有数据',
+      {
+        type: 'warning',
+        confirmButtonText: '删除',
+        cancelButtonText: '取消',
+      }
+    )
+  } catch {
+    return
+  }
+
+  try {
+    const nextSavedStyles = readSavedStylesFromStorage()
+      .filter(record => record?.id !== item.id)
+
+    writeSavedStylesToStorage(nextSavedStyles)
+    savedStyleList.value = nextSavedStyles
+
+    if (selectedSavedStyleId.value === item.id) {
+      selectedSavedStyleId.value = ''
+      await resetSavedStyleState()
+    }
+
+    ElMessage.success('已删除该条已有数据')
+  } catch (err) {
+    ElMessage.error(err.message || '删除失败，请稍后重试')
   }
 }
 
@@ -1116,7 +1233,7 @@ onActivated(() => {
 
 .detail-selected-row {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
   gap: 12px;
   width: 100%;
 }
@@ -1127,16 +1244,12 @@ onActivated(() => {
   flex-direction: column;
   gap: 8px;
   padding: 10px;
+  overflow: hidden;
   border-radius: var(--radius-md);
   border: 1px solid var(--card-border);
   background: var(--page-bg);
   cursor: pointer;
-  transition: border-color var(--transition-base), box-shadow var(--transition-base), transform var(--transition-base);
-}
-
-.detail-selected-card:hover {
-  transform: translateY(-1px);
-  box-shadow: var(--card-shadow-hover);
+  transition: border-color var(--transition-base), box-shadow var(--transition-base);
 }
 
 .detail-selected-card--active {
@@ -1152,8 +1265,9 @@ onActivated(() => {
 }
 
 .detail-selected-preview {
-  width: 90px;
-  height: 90px;
+  width: min(90px, 100%);
+  aspect-ratio: 1 / 1;
+  height: auto;
   border-radius: var(--radius-md);
   border: 1px solid var(--card-border);
   background: #fff;
@@ -1184,9 +1298,74 @@ onActivated(() => {
   font-size: 18px;
 }
 
+.detail-selected-preview--loading {
+  background:
+    radial-gradient(circle at top left, rgba(14, 165, 233, 0.12), transparent 48%),
+    linear-gradient(180deg, rgba(248, 250, 252, 0.96), rgba(241, 245, 249, 1));
+  color: var(--brand-accent);
+}
+
+.detail-selected-upload {
+  background:
+    radial-gradient(circle at top left, rgba(14, 165, 233, 0.12), transparent 48%),
+    linear-gradient(180deg, rgba(248, 250, 252, 0.96), rgba(241, 245, 249, 1));
+  cursor: pointer;
+  transition: border-color var(--transition-base), box-shadow var(--transition-base), transform var(--transition-base);
+}
+
+.detail-selected-upload:hover {
+  border-color: var(--brand-accent);
+  box-shadow: var(--card-shadow-hover);
+  transform: translateY(-1px);
+}
+
+.detail-selected-upload-body {
+  width: 100%;
+  height: 100%;
+  padding: 10px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  text-align: center;
+  color: var(--text-placeholder);
+  font-size: 11px;
+}
+
+.detail-selected-upload-body .el-icon {
+  font-size: 18px;
+}
+
+.detail-selected-upload-hint {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(14, 165, 233, 0.12);
+  color: var(--brand-accent);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.detail-selected-upload-spinner {
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  border: 2px solid rgba(14, 165, 233, 0.18);
+  border-top-color: var(--brand-accent);
+  animation: detail-selected-upload-spin 0.8s linear infinite;
+}
+
+@keyframes detail-selected-upload-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .detail-selected-prompt {
-  width: 90px;
-  height: 90px;
+  width: min(90px, 100%);
+  aspect-ratio: 1 / 1;
+  height: auto;
   padding: 8px;
   border-radius: var(--radius-md);
   border: 1px solid rgba(148, 163, 184, 0.22);
@@ -1255,19 +1434,52 @@ onActivated(() => {
 
 .saved-style-option {
   display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 0;
+}
+
+.saved-style-option-main {
+  min-width: 0;
+  display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 2px;
-  padding: 2px 0;
 }
 
 .saved-style-option-name {
   font-size: 13px;
   color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .saved-style-option-meta {
   font-size: 11px;
   color: var(--text-placeholder);
+}
+
+.saved-style-option-delete {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-placeholder);
+  cursor: pointer;
+  transform: translate(0, -18px);
+  transition: background-color var(--transition-base), color var(--transition-base);
+}
+
+.saved-style-option-delete:hover {
+  color: #dc2626;
+  background: rgba(220, 38, 38, 0.08);
 }
 
 :deep(.detail-result-form .el-form-item) {
@@ -1631,7 +1843,7 @@ onActivated(() => {
   }
 
   .detail-selected-row {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
   }
 
   .detail-front-actions,

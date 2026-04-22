@@ -46,7 +46,7 @@
         </div>
       </div>
 
-      <div v-if="isGenerating || images.length" class="sock-box-grid">
+      <div v-if="showResultGrid" class="sock-box-grid">
         <div
           v-for="img in images"
           :key="img.id"
@@ -81,6 +81,12 @@
           </div>
         </div>
 
+        <ManualResultUploadCard
+          v-if="showManualUploadEntry && !isGenerating"
+          :loading="isUploadingManualResults"
+          @change="handleManualResultUpload"
+        />
+
         <div
           v-for="i in remainingLoadingCount"
           :key="`sock-box-running-${i}`"
@@ -101,7 +107,7 @@
             type="primary"
             plain
             class="sock-box-generate-btn"
-            :disabled="!canGenerate || isGenerating"
+            :disabled="!canGenerate || isGenerating || isUploadingManualResults"
             :loading="isGenerating"
             @click="handleGenerate"
           >
@@ -128,6 +134,8 @@ import { ElMessage } from 'element-plus'
 import { generateMultiple } from '@/api/imageStudio'
 import { compressImage } from '@/utils/imageCompress'
 import { useAuthStore } from '@/store/auth'
+import { createManualResultImage } from '@/utils/manualResultUpload'
+import ManualResultUploadCard from './manual-result-upload-card.vue'
 
 const emit = defineEmits(['selection-change'])
 const MAX_BOX_SAMPLE_IMAGES = 1
@@ -161,6 +169,14 @@ const props = defineProps({
     type: Number,
     default: 0,
   },
+  canUploadManually: {
+    type: Boolean,
+    default: false,
+  },
+  showManualUploadCard: {
+    type: Boolean,
+    default: true,
+  },
 })
 
 const authStore = useAuthStore()
@@ -172,6 +188,7 @@ const successCount = ref(0)
 const generateTarget = ref(0)
 const requestToken = ref(0)
 const boxSampleFile = ref(null)
+const manualResultUploadCount = ref(0)
 
 const previewVisible = ref(false)
 const previewUrlList = ref([])
@@ -213,6 +230,13 @@ const generateTooltipText = computed(() => {
 const remainingLoadingCount = computed(() =>
   Math.max(generateTarget.value - successCount.value, 0)
 )
+const isUploadingManualResults = computed(() => manualResultUploadCount.value > 0)
+const showManualUploadEntry = computed(() =>
+  props.canUploadManually && props.showManualUploadCard
+)
+const showResultGrid = computed(() =>
+  Boolean(isGenerating.value || isUploadingManualResults.value || images.value.length || showManualUploadEntry.value)
+)
 const selectedImage = computed(() =>
   images.value.find(image => image.id === selectedImageId.value) || null
 )
@@ -231,6 +255,7 @@ function normalizeRestoredImages(selection) {
 function applyRestoredSelection() {
   const restoredImages = normalizeRestoredImages(props.restoredSelection)
   requestToken.value += 1
+  manualResultUploadCount.value = 0
   images.value = restoredImages
   selectedImageId.value = restoredImages[0]?.id || ''
   successCount.value = restoredImages.length
@@ -278,16 +303,6 @@ function buildPrompt() {
   ].join('\n')
 }
 
-function clearResults() {
-  requestToken.value += 1
-  images.value = []
-  selectedImageId.value = ''
-  successCount.value = 0
-  generateTarget.value = 0
-  isGenerating.value = false
-  previewVisible.value = false
-}
-
 function revokeBoxSamplePreview() {
   if (boxSampleFile.value?.preview) {
     URL.revokeObjectURL(boxSampleFile.value.preview)
@@ -312,11 +327,37 @@ async function handleBoxSampleChange(file) {
 }
 
 function clearBoxSampleFile() {
-  const hadSampleFile = Boolean(boxSampleFile.value)
   revokeBoxSamplePreview()
   boxSampleFile.value = null
-  if (hadSampleFile) {
-    clearResults()
+}
+
+function getNextVariantIndex() {
+  return images.value.reduce((max, image) => Math.max(max, Number(image?.variantIndex) || 0), 0) + 1
+}
+
+async function handleManualResultUpload(file, options = {}) {
+  if (!props.canUploadManually || !file?.raw) return
+
+  const currentToken = requestToken.value
+  manualResultUploadCount.value += 1
+
+  try {
+    const uploadedImage = await createManualResultImage(file, {
+      idPrefix: 'sock-box-manual',
+    })
+
+    if (!uploadedImage || currentToken !== requestToken.value) return
+
+    uploadedImage.variantIndex = getNextVariantIndex()
+    images.value.push(uploadedImage)
+    if (options.autoSelect) {
+      selectedImageId.value = uploadedImage.id
+    }
+    return uploadedImage
+  } catch (err) {
+    ElMessage.error(err.message || '结果图上传失败，请重试')
+  } finally {
+    manualResultUploadCount.value = Math.max(manualResultUploadCount.value - 1, 0)
   }
 }
 
@@ -396,10 +437,8 @@ const removeImage = (id) => {
   }
 }
 
-watch(() => activeReference.value?.id, (current, previous) => {
-  if (current !== previous) {
-    clearResults()
-  }
+defineExpose({
+  uploadManualResult: handleManualResultUpload,
 })
 
 watch(() => props.restoreVersion, () => {

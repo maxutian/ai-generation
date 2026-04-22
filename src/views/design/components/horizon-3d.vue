@@ -1,7 +1,7 @@
 <template>
   <div class="horizon-3d-panel">
     <div class="horizon-3d-field">
-      <div v-if="isManualMode" class="horizon-3d-reference">
+      <div v-if="isManualMode && manualReferenceCount" class="horizon-3d-reference">
         <div class="horizon-3d-reference-head">
           <span class="horizon-3d-reference-title">实物参考图</span>
           <div class="horizon-3d-reference-head-right">
@@ -14,25 +14,6 @@
           </div>
         </div>
         <div class="horizon-3d-reference-body">
-          <el-upload
-            v-show="!manualReferenceCount"
-            class="horizon-3d-upload"
-            drag
-            multiple
-            :auto-upload="false"
-            accept="image/*"
-            :show-file-list="false"
-            :disabled="isGenerating"
-            :on-change="handleProductReferenceChange"
-          >
-            <div class="horizon-3d-upload-trigger">
-              <div class="horizon-3d-upload-title">上传实物参考图</div>
-              <div class="horizon-3d-upload-desc">
-                支持 JPG、PNG、WEBP，最多 {{ MAX_MANUAL_REFERENCE_IMAGES }} 张，每张参考图对应生成 1 张齐色 3D 图
-              </div>
-            </div>
-          </el-upload>
-
           <div v-if="manualReferenceCount" class="horizon-3d-reference-list">
             <div
               class="horizon-3d-uploaded-grid"
@@ -69,43 +50,57 @@
                   </div>
                 </template>
               </draggable>
-              <el-upload
-                v-if="!isManualReferenceLimitReached"
-                class="horizon-3d-upload-add"
-                multiple
-                :auto-upload="false"
-                accept="image/*"
-                :show-file-list="false"
-                :disabled="isGenerating"
-                :on-change="handleProductReferenceChange"
-              >
-                <div class="horizon-3d-upload-add-inner">
-                  <el-icon><Plus /></el-icon>
-                  <span>添加</span>
-                </div>
-              </el-upload>
             </div>
           </div>
         </div>
       </div>
 
       <div class="horizon-3d-config">
-        <label class="horizon-3d-config-label">生图数量</label>
-        <el-input
-          :model-value="generateCountInput"
-          :placeholder="isManualMode ? '数量与上传图片张数联动' : '请输入生图数量'"
-          inputmode="numeric"
-          clearable
-          :readonly="isManualMode"
-          @update:model-value="handleGenerateCountInput"
-          @blur="handleGenerateCountBlur"
-        />
-        <p class="horizon-3d-config-tip">
-          {{ isManualMode ? '手动模式下自动等于已上传实物参考图数量' : '仅支持正整数，建议设置为打样图中的袜子数量' }}
-        </p>
+        <el-tabs v-model="activeGenerationMode" class="horizon-3d-mode-tabs" stretch>
+          <el-tab-pane label="批量生成" name="batch" :disabled="isGenerating">
+            <label class="horizon-3d-config-label">生图数量</label>
+            <el-input
+              :model-value="generateCountInput"
+              placeholder="请输入生图数量"
+              inputmode="numeric"
+              clearable
+              @update:model-value="handleGenerateCountInput"
+              @blur="handleGenerateCountBlur"
+            />
+            <p class="horizon-3d-config-tip">
+              {{ isManualMode ? '仅支持正整数，建议设置为齐色图中的袜子数量' : '仅支持正整数，建议设置为工厂打版图中的袜子数量' }}
+            </p>
+          </el-tab-pane>
+
+          <el-tab-pane label="重新生成单只" name="single" :disabled="isGenerating">
+            <label class="horizon-3d-config-label">重新生成第几只袜子</label>
+            <el-input
+              :model-value="regenerateIndexInput"
+              placeholder="请输入袜子序号"
+              inputmode="numeric"
+              clearable
+              @update:model-value="handleRegenerateIndexInput"
+              @blur="handleRegenerateIndexBlur"
+            />
+            <p class="horizon-3d-config-tip">
+              输入要重生成的袜子序号(从左到右)，生成结果会直接追加到当前结果中。
+            </p>
+            <label class="horizon-3d-config-label">追加 Prompt</label>
+            <el-input
+              v-model="regeneratePromptAppend"
+              type="textarea"
+              :rows="4"
+              resize="none"
+              placeholder="补充你希望这次重生成额外强调的要求，例如：袜口更挺括、纹理更清晰、logo 边缘更干净..."
+            />
+            <p class="horizon-3d-config-tip">
+              这里只会追加到当前这次“重新生成单只”的 prompt 末尾，不影响批量生成。
+            </p>
+          </el-tab-pane>
+        </el-tabs>
       </div>
 
-      <div v-if="isGenerating || images.length" class="horizon-3d-grid">
+      <div v-if="showResultGrid" class="horizon-3d-grid">
         <div
           v-for="img in images"
           :key="img.id"
@@ -114,7 +109,7 @@
         >
           <div class="horizon-3d-img-wrap" @click="openPreview(img)">
             <img :src="img.url" loading="lazy" />
-            <div class="horizon-3d-badge">方案 {{ img.variantIndex }}</div>
+            <div class="horizon-3d-badge">{{ getImageBadge(img) }}</div>
             <div class="horizon-3d-overlay">
               <div class="horizon-3d-actions">
                 <button
@@ -140,6 +135,12 @@
           </div>
         </div>
 
+        <ManualResultUploadCard
+          v-if="showManualUploadEntry && !isGenerating"
+          :loading="isUploadingManualResults"
+          @change="handleManualResultUpload"
+        />
+
         <div
           v-for="i in remainingLoadingCount"
           :key="`horizon-3d-running-${i}`"
@@ -160,11 +161,11 @@
             type="primary"
             plain
             class="horizon-3d-generate-btn"
-            :disabled="!canGenerate || isGenerating"
+            :disabled="!canGenerate || isGenerating || isUploadingManualResults"
             :loading="isGenerating"
             @click="handleGenerate"
           >
-            {{ isGenerating ? `生成中 ${successCount} / ${generateTarget}` : `生成 ${generateCount} 张` }}
+            {{ generateButtonText }}
           </el-button>
         </span>
       </el-tooltip>
@@ -185,9 +186,11 @@ defineOptions({ name: 'DesignHorizon3d' })
 import { computed, onUnmounted, ref, watch } from 'vue'
 import draggable from 'vuedraggable'
 import { ElMessage } from 'element-plus'
-import { generateMultiple, MAX_REFERENCE_IMAGES, uploadRefImagesToOss } from '@/api/imageStudio'
+import { generateMultiple, MAX_REFERENCE_IMAGES } from '@/api/imageStudio'
 import { useAuthStore } from '@/store/auth'
 import { compressImage } from '@/utils/imageCompress'
+import { createManualResultImage } from '@/utils/manualResultUpload'
+import ManualResultUploadCard from './manual-result-upload-card.vue'
 
 const emit = defineEmits(['selection-change'])
 
@@ -224,6 +227,14 @@ const props = defineProps({
     type: Number,
     default: 0,
   },
+  canUploadManually: {
+    type: Boolean,
+    default: false,
+  },
+  showManualUploadCard: {
+    type: Boolean,
+    default: true,
+  },
 })
 
 const authStore = useAuthStore()
@@ -238,7 +249,11 @@ const successCount = ref(0)
 const generateTarget = ref(0)
 const requestToken = ref(0)
 const generateCountInput = ref(String(DEFAULT_GENERATE_COUNT))
+const regenerateIndexInput = ref('')
+const regeneratePromptAppend = ref('')
+const activeGenerationMode = ref('batch')
 const productReferenceFiles = ref([])
+const manualResultUploadCount = ref(0)
 
 const previewVisible = ref(false)
 const previewUrlList = ref([])
@@ -255,6 +270,9 @@ const generateCount = computed(() => {
 const baseReference = computed(() =>
   props.selectedAssets?.base || props.selectedBlueprint || null
 )
+const manualLayoutReference = computed(() =>
+  props.selectedAssets?.horizonLayout || props.selectedBlueprint || null
+)
 const sock3dReference = computed(() =>
   props.selectedAssets?.sock3d || props.selectedSock3d || null
 )
@@ -265,39 +283,65 @@ const isManualReferenceLimitReached = computed(() =>
 const remainingLoadingCount = computed(() =>
   Math.max(generateTarget.value - successCount.value, 0)
 )
+const isUploadingManualResults = computed(() => manualResultUploadCount.value > 0)
+const showManualUploadEntry = computed(() =>
+  props.canUploadManually && props.showManualUploadCard
+)
+const showResultGrid = computed(() =>
+  Boolean(isGenerating.value || isUploadingManualResults.value || images.value.length || showManualUploadEntry.value)
+)
+const activeSourceReference = computed(() =>
+  isManualMode.value ? manualLayoutReference.value : baseReference.value
+)
+const activeSourceReferenceLabel = computed(() =>
+  isManualMode.value ? '齐色平铺图' : '工厂打版图'
+)
+const regenerateIndex = computed(() => {
+  const numeric = Number(regenerateIndexInput.value)
+  if (!Number.isInteger(numeric) || numeric < 1) return 0
+  return Math.min(numeric, MAX_GENERATE_COUNT)
+})
 const canGenerate = computed(() =>
-  isManualMode.value
-    ? Boolean(manualReferenceCount.value && sock3dReference.value && generateCount.value)
-    : Boolean(baseReference.value && sock3dReference.value && generateCount.value)
+  activeGenerationMode.value === 'batch'
+    ? Boolean(activeSourceReference.value && sock3dReference.value && generateCount.value)
+    : Boolean(activeSourceReference.value && sock3dReference.value && regenerateIndex.value)
 )
 const generateTooltipText = computed(() => {
-  if (isManualMode.value) {
-    const missing = []
-    if (!manualReferenceCount.value) missing.push('实物参考图')
-    if (!sock3dReference.value) missing.push('袜子3D图')
+  const missing = []
+  if (!activeSourceReference.value) missing.push(activeSourceReferenceLabel.value)
+  if (!sock3dReference.value) missing.push('袜子3D图')
 
+  if (activeGenerationMode.value === 'batch') {
+    if (!generateCount.value) missing.push('生图数量')
     return missing.length
-      ? `必要条件：已上传至少 1 张实物参考图；已选中袜子3D图；生图数量会自动等于上传张数。当前缺少：${missing.join('、')}`
-      : '必要条件：已上传至少 1 张实物参考图；已选中袜子3D图；生图数量会自动等于上传张数'
+      ? `必要条件：已选中${activeSourceReferenceLabel.value}；已选中袜子3D图；已填写有效生图数量。当前缺少：${missing.join('、')}`
+      : `必要条件：已选中${activeSourceReferenceLabel.value}；已选中袜子3D图；已填写有效生图数量`
   }
 
-  const missing = []
-  if (!baseReference.value) missing.push('打版图')
-  if (!sock3dReference.value) missing.push('袜子3D图')
-  if (!generateCount.value) missing.push('生图数量')
-
+  if (!regenerateIndex.value) missing.push('重生成序号')
   return missing.length
-    ? `必要条件：已选中打版图；已选中袜子3D图；已填写有效生图数量。当前缺少：${missing.join('、')}`
-    : '必要条件：已选中打版图；已选中袜子3D图；已填写有效生图数量'
+    ? `必要条件：已选中${activeSourceReferenceLabel.value}；已选中袜子3D图；已填写要重生成的袜子序号。当前缺少：${missing.join('、')}`
+    : `必要条件：已选中${activeSourceReferenceLabel.value}；已选中袜子3D图；已填写要重生成的袜子序号`
 })
 const referenceOssPaths = computed(() =>
-  [baseReference.value?.ossPath, sock3dReference.value?.ossPath].filter(Boolean)
+  [activeSourceReference.value?.ossPath, sock3dReference.value?.ossPath].filter(Boolean)
 )
 const selectedImages = computed(() =>
   selectedImageIds.value
     .map(id => images.value.find(image => image.id === id))
     .filter(Boolean)
 )
+const generateButtonText = computed(() => {
+  if (isGenerating.value) {
+    return activeGenerationMode.value === 'single'
+      ? `重生成中`
+      : `生成中`
+  }
+
+  return activeGenerationMode.value === 'single'
+    ? (regenerateIndex.value ? `重新生成第 ${regenerateIndex.value} 只` : '重新生成指定袜子')
+    : `生成 ${generateCount.value || 0} 张`
+})
 
 function normalizeRestoredImages(selection) {
   const list = Array.isArray(selection) ? selection : (selection ? [selection] : [])
@@ -313,6 +357,7 @@ function normalizeRestoredImages(selection) {
 function applyRestoredSelection() {
   const restoredImages = normalizeRestoredImages(props.restoredSelection)
   requestToken.value += 1
+  manualResultUploadCount.value = 0
   images.value = restoredImages
   selectedImageIds.value = restoredImages.map(image => image.id)
   successCount.value = restoredImages.length
@@ -321,53 +366,32 @@ function applyRestoredSelection() {
   previewVisible.value = false
 }
 
-function buildPrompt(index) {
-  if (isManualMode.value) {
-
-    return `帮我将图${index}的袜子参考图${manualReferenceCount.value + 1}的角度生成3D图，完全保留袜子所有的细节。`
-    return [
-      `任务：提取第 ${index} 张实物参考图中的袜子颜色，并替换到最后一张 3D 袜子参考图上。`,
-      '参考图说明：',
-      `1. 前 ${manualReferenceCount.value} 张参考图均为实物参考图，当前任务只使用第 ${index} 张实物参考图中的袜子颜色。`,
-      '2. 最后一张参考图是 3D 袜子参考图，用于参考袜子款式、角度、造型、材质、纹理、光影、背景和构图。',
+function buildPrompt(index, promptAppend = '') {
+  const appendText = String(promptAppend || '').trim()
+  const basePrompt = isManualMode.value
+    ? [
+      `任务：从齐色平铺图中(第一张参考图)按从左到右的顺序选取第 ${index} 个袜子颜色和logo颜色，并替换到袜子3d图(第二张参考图)上。`,
       '要求：',
-      `1. 以最后一张3d袜子参考图为基准，只将颜色替换为第${index}张实物参考图中的袜子颜色, 花纹、材质、角度、logo、背景都不需要改变`,
+      `1. 只替换袜子颜色和logo颜色，其它保持完全一致。`,
+      '2. 必须保留 3D 袜子参考图中的袜子款式、角度、造型、材质、纹理、花纹、Logo、光影、背景和构图。',
+      '3. 工厂样板图只用于提取目标颜色，不用于改变袜子的结构和视觉表现。',
+      '4. 输出为单只袜子的 1:1 正方形 3D 产品图，统一为浅灰色明亮背景，附带摄影棚光影质感。',
     ].join('\n')
-  }
+    : [
+      `任务：从工厂样板图(第一张参考图)中按从左到右的顺序选取第 ${index} 个袜子颜色和logo颜色，并替换到 3D 袜子参考图(第二张参考图)上。`,
+      '要求：',
+      '1. 只替换袜子颜色和logo颜色，其它保持完全一致。',
+      '2. 必须保留 3D 袜子参考图中的袜子款式、角度、造型、材质、纹理、花纹、Logo、光影、背景和构图。',
+      '3. 工厂样板图只用于提取目标颜色，不用于改变袜子的结构和视觉表现。',
+      '4. 输出为单只袜子的 1:1 正方形 3D 产品图，统一为浅灰色明亮背景，附带摄影棚光影质感。',
+    ].join('\n')
 
-  return [
-    `任务：从工厂样板图(第一张参考图)中按从左到右的顺序选取第 ${index} 个颜色，并替换到 3D 袜子参考图(第二张参考图)上。`,
-    '要求：',
-    '1. 只替换袜子颜色，其它保持完全一致。',
-    '2. 必须保留 3D 袜子参考图中的袜子款式、角度、造型、材质、纹理、花纹、Logo、光影、背景和构图。',
-    '3. 工厂样板图只用于提取目标颜色，不用于改变袜子的结构和视觉表现。',
-    '4. 输出为单只袜子的 1:1 正方形 3D 产品图，统一为浅灰色明亮背景，附带摄影棚光影质感。',
-  ].join('\n')
-}
-
-function clearResults() {
-  requestToken.value += 1
-  images.value = []
-  selectedImageIds.value = []
-  successCount.value = 0
-  generateTarget.value = 0
-  isGenerating.value = false
-  previewVisible.value = false
-}
-
-function syncGenerateCountWithManualReferences() {
-  if (!isManualMode.value) return
-  generateCountInput.value = manualReferenceCount.value
-    ? String(Math.min(manualReferenceCount.value, MAX_GENERATE_COUNT))
-    : ''
+  return appendText
+    ? `${basePrompt}\n追加要求：\n${appendText}`
+    : basePrompt
 }
 
 function handleGenerateCountInput(value) {
-  if (isManualMode.value) {
-    syncGenerateCountWithManualReferences()
-    return
-  }
-
   const digitsOnly = String(value ?? '').replace(/\D+/g, '')
   if (!digitsOnly) {
     generateCountInput.value = ''
@@ -379,13 +403,25 @@ function handleGenerateCountInput(value) {
 }
 
 function handleGenerateCountBlur() {
-  if (isManualMode.value) {
-    syncGenerateCountWithManualReferences()
+  if (!generateCount.value) {
+    generateCountInput.value = String(DEFAULT_GENERATE_COUNT)
+  }
+}
+
+function handleRegenerateIndexInput(value) {
+  const digitsOnly = String(value ?? '').replace(/\D+/g, '')
+  if (!digitsOnly) {
+    regenerateIndexInput.value = ''
     return
   }
 
-  if (!generateCount.value) {
-    generateCountInput.value = String(DEFAULT_GENERATE_COUNT)
+  const normalized = String(Math.min(Number(digitsOnly), MAX_GENERATE_COUNT))
+  regenerateIndexInput.value = normalized === '0' ? '' : normalized
+}
+
+function handleRegenerateIndexBlur() {
+  if (!regenerateIndex.value) {
+    regenerateIndexInput.value = ''
   }
 }
 
@@ -402,22 +438,6 @@ function appendProductReferenceFile(raw, meta = {}) {
     raw,
     preview: URL.createObjectURL(raw),
   })
-}
-
-async function handleProductReferenceChange(file) {
-  if (!file?.raw) return
-  if (manualReferenceCount.value >= MAX_MANUAL_REFERENCE_IMAGES) {
-    ElMessage.warning(`最多上传 ${MAX_MANUAL_REFERENCE_IMAGES} 张实物参考图`)
-    return
-  }
-
-  try {
-    const raw = await compressImage(file.raw)
-    appendProductReferenceFile(raw, { uid: file.uid, name: file.name })
-    syncGenerateCountWithManualReferences()
-  } catch (err) {
-    ElMessage.error(err.message || '实物参考图处理失败，请重试')
-  }
 }
 
 async function handleDrop(event) {
@@ -444,7 +464,6 @@ async function handleDrop(event) {
   }
 
   if (appended) {
-    syncGenerateCountWithManualReferences()
     previewVisible.value = false
   }
 }
@@ -455,29 +474,78 @@ function removeProductReferenceFile(index) {
   if (!target) return
   revokeProductReferencePreview(target)
   productReferenceFiles.value.splice(index, 1)
-  syncGenerateCountWithManualReferences()
-  clearResults()
 }
 
 function clearProductReferenceFiles() {
   if (!manualReferenceCount.value) return
   productReferenceFiles.value.forEach(revokeProductReferencePreview)
   productReferenceFiles.value = []
-  syncGenerateCountWithManualReferences()
-  clearResults()
+}
+
+function getNextVariantIndex() {
+  return images.value.reduce((max, image) => Math.max(max, Number(image?.variantIndex) || 0), 0) + 1
+}
+
+function getNextRegenerateRound(targetIndex) {
+  return images.value.filter(image => Number(image?.regenerateIndex) === Number(targetIndex)).length + 1
+}
+
+function getImageBadge(image) {
+  if (image?.regenerateIndex) {
+    const round = Number(image?.regenerateRound) || 1
+    return round > 1
+      ? `袜子 ${image.regenerateIndex} 重生成 ${round}`
+      : `袜子 ${image.regenerateIndex} 重生成`
+  }
+  return `方案 ${image.variantIndex}`
+}
+
+async function handleManualResultUpload(file, options = {}) {
+  if (!props.canUploadManually || !file?.raw) return
+
+  const currentToken = requestToken.value
+  manualResultUploadCount.value += 1
+
+  try {
+    const uploadedImage = await createManualResultImage(file, {
+      idPrefix: 'horizon-3d-manual',
+    })
+
+    if (!uploadedImage || currentToken !== requestToken.value) return
+
+    uploadedImage.variantIndex = getNextVariantIndex()
+    images.value.push(uploadedImage)
+    images.value.sort((a, b) => (a.variantIndex || 0) - (b.variantIndex || 0))
+    if (options.autoSelect && !selectedImageIds.value.includes(uploadedImage.id)) {
+      selectedImageIds.value = [...selectedImageIds.value, uploadedImage.id]
+    }
+    return uploadedImage
+  } catch (err) {
+    ElMessage.error(err.message || '结果图上传失败，请重试')
+  } finally {
+    manualResultUploadCount.value = Math.max(manualResultUploadCount.value - 1, 0)
+  }
 }
 
 const handleGenerate = async () => {
   if (!canGenerate.value || isGenerating.value) return
-  if (isManualMode.value && !sock3dReference.value?.ossPath) {
+  if (!activeSourceReference.value?.ossPath) {
+    ElMessage.error(`缺少${activeSourceReferenceLabel.value}，请重新选择后再试`)
+    return
+  }
+  if (!sock3dReference.value?.ossPath) {
     ElMessage.error('缺少袜子3D参考图，请重新选择后再试')
     return
   }
-  if (!isManualMode.value && referenceOssPaths.value.length < 2) {
-    ElMessage.error('缺少袜子3D参考图，请重新选择后再试')
+  const modeAtStart = activeGenerationMode.value
+  const countToGenerate = modeAtStart === 'single' ? 1 : generateCount.value
+  const targetIndex = regenerateIndex.value
+
+  if (modeAtStart === 'single' && !targetIndex) {
+    ElMessage.error('请输入正确的重生成序号')
     return
   }
-  if (!generateCount.value) {
+  if (modeAtStart === 'batch' && !countToGenerate) {
     ElMessage.error('请输入正确的生图数量')
     return
   }
@@ -486,35 +554,31 @@ const handleGenerate = async () => {
   requestToken.value = currentToken
   isGenerating.value = true
   successCount.value = 0
-  generateTarget.value = generateCount.value
+  generateTarget.value = countToGenerate
 
   try {
-    let manualReferenceOssPaths = []
-    if (isManualMode.value) {
-      manualReferenceOssPaths = await uploadRefImagesToOss(
-        productReferenceFiles.value.map(file => file.raw)
-      )
-      if (currentToken !== requestToken.value) return
-    }
-
     const settledResults = await generateMultiple({
       model: props.model,
-      ossRefPaths: isManualMode.value
-        ? [...manualReferenceOssPaths, sock3dReference.value?.ossPath].filter(Boolean)
-        : referenceOssPaths.value,
-      prompt: ({ index }) => buildPrompt(index),
+      ossRefPaths: referenceOssPaths.value,
+      prompt: modeAtStart === 'single'
+        ? buildPrompt(targetIndex, regeneratePromptAppend.value)
+        : ({ index }) => buildPrompt(index),
       aspectRatio: '1:1',
       resolution: props.resolution,
-      count: generateCount.value,
+      count: countToGenerate,
       onOneFinished: ({ images: generatedImages, description }, _finishedCount, taskMeta) => {
         if (currentToken !== requestToken.value) return
         successCount.value += 1
-        const variantIndex = taskMeta?.index || images.value.length + 1
+        const regenerateRound = modeAtStart === 'single' ? getNextRegenerateRound(targetIndex) : null
         const taggedImages = generatedImages.map((img, index) => ({
           ...img,
           id: img.id || `horizon-3d-${Date.now()}-${successCount.value}-${index}`,
           description,
-          variantIndex,
+          variantIndex: modeAtStart === 'single'
+            ? getNextVariantIndex() + index
+            : (taskMeta?.index || images.value.length + 1),
+          regenerateIndex: modeAtStart === 'single' ? targetIndex : null,
+          regenerateRound,
         }))
         images.value.push(...taggedImages)
         images.value.sort((a, b) => a.variantIndex - b.variantIndex)
@@ -569,25 +633,13 @@ const removeImage = (id) => {
   }
 }
 
-watch(
-  () => [baseReference.value?.id, sock3dReference.value?.id],
-  (current, previous) => {
-    const baseChanged = current[0] !== previous[0]
-    const sock3dChanged = current[1] !== previous[1]
-    if ((isManualMode.value && sock3dChanged) || (!isManualMode.value && (baseChanged || sock3dChanged))) {
-      clearResults()
-    }
-  }
-)
+defineExpose({
+  uploadManualResult: handleManualResultUpload,
+})
 
 watch(isManualMode, (current, previous) => {
-  if (current !== previous) {
-    if (current) {
-      syncGenerateCountWithManualReferences()
-    } else {
-      generateCountInput.value = String(DEFAULT_GENERATE_COUNT)
-    }
-    clearResults()
+  if (current !== previous && !generateCount.value) {
+    generateCountInput.value = String(DEFAULT_GENERATE_COUNT)
   }
 }, { immediate: true })
 
@@ -791,6 +843,33 @@ onUnmounted(() => {
 
 .horizon-3d-config {
   width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.horizon-3d-mode-tabs {
+  width: 100%;
+}
+
+:deep(.horizon-3d-mode-tabs .el-tabs__header) {
+  margin-bottom: 12px;
+}
+
+:deep(.horizon-3d-mode-tabs .el-tabs__nav-wrap::after) {
+  background-color: var(--card-border);
+}
+
+:deep(.horizon-3d-mode-tabs .el-tabs__item) {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+:deep(.horizon-3d-mode-tabs .el-tabs__content) {
+  overflow: visible;
+}
+
+.horizon-3d-mode-tabs :deep(.el-tab-pane) {
   display: flex;
   flex-direction: column;
   gap: 6px;
