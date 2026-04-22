@@ -56,6 +56,15 @@ export const IMAGE_MODELS = [
     tag:         '实验室',
     lab:         true,
   },
+  {
+    id:          'gpt-image-2-c',
+    name:        'GPT Image 2',
+    desc:        '最新生图模型',
+    speed:       '~60s',
+    quality:     3,
+    supportsRes: true,
+    tag:         '上新',
+  },
   // 以下模型暂时禁用，后端保留支持
   // {
   //   id:          'gemini-3-pro-image-preview',
