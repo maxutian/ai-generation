@@ -273,7 +273,7 @@ export async function generateWithReferenceImages({
  * `prompt` 支持传字符串，或传函数并接收当前任务序号：
  *   ({ index, zeroBasedIndex, count }) => string
  */
-const MAX_CONCURRENT = Math.min(TASK_BATCH_SIZE, 6)
+const MAX_CONCURRENT = TASK_BATCH_SIZE
 
 export async function generateMultiple({
   model, files, ossRefPaths = [], prompt, aspectRatio, resolution, count = 1, onOneFinished,
