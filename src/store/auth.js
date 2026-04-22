@@ -30,6 +30,36 @@ const componentMap = {
   'profile/subAccountManage': () => import('@/views/profile/SubAccountManage.vue'),
 }
 
+// 需要命中 keep-alive 的页面，路由名需与组件名保持一致
+const componentRouteNameMap = {
+  'dashboard/index': 'Dashboard',
+  'user/list': 'UserList',
+  'user/profile': 'UserProfile',
+  'role/list': 'RoleList',
+  'role/permission': 'Permission',
+  'product/list': 'ProductList',
+  'product/category': 'ProductCategory',
+  'image/studio': 'ImageStudio',
+  'image/history': 'ImageHistory',
+  'image/promptGen': 'PromptGen',
+  'prompt/history': 'PromptHistory',
+  'prompt/preset': 'PromptPreset',
+  'design/styleLaunch': 'DesignStyleLaunch',
+  'design/productShot': 'DesignProductShot',
+  'design/detailAssistant': 'DesignDetailAssistant',
+  'system/menu': 'SystemMenu',
+  'credit/balance': 'CreditBalance',
+  'credit/admin': 'CreditAdmin',
+  'report/imageStats': 'ImageStatsReport',
+}
+
+function resolveRouteName(route) {
+  if (componentRouteNameMap[route.component]) {
+    return componentRouteNameMap[route.component]
+  }
+  return route.name || route.path.replace(/\//g, '_').replace(/^_/, '')
+}
+
 /** 从菜单树里取第一个叶子节点的 path */
 function getFirstLeafPath(menus) {
   for (const menu of menus) {
@@ -112,7 +142,7 @@ export const useAuthStore = defineStore('auth', {
         .filter(route => componentMap[route.component])
         .map(route => ({
           path:      route.path,
-          name:      route.name || route.path.replace(/\//g, '_').replace(/^_/, ''),
+          name:      resolveRouteName(route),
           component: componentMap[route.component],
           meta:      { title: route.title, hidden: route.hidden },
         }))
@@ -139,7 +169,7 @@ export const useAuthStore = defineStore('auth', {
       const tabsStore = useTabsStore()
       tabsStore.initHomeTab({
         path:  this.homePath,
-        name:  homeRoute?.name || '',
+        name:  homeRoute ? resolveRouteName(homeRoute) : '',
         title: homeMenu?.title || '首页',
       })
     },

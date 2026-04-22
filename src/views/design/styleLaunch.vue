@@ -448,7 +448,7 @@
 <script setup>
 defineOptions({ name: 'DesignStyleLaunch' })
 
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, onActivated, onDeactivated, onMounted, onUnmounted, reactive, ref } from 'vue'
 import draggable from 'vuedraggable'
 import JSZip from 'jszip'
 import { ElMessage } from 'element-plus'
@@ -1065,6 +1065,14 @@ onMounted(() => {
   getPriceConfig().then(res => {
     priceConfig.value = res.data || []
   })
+})
+
+onActivated(() => {
+  document.addEventListener('paste', handlePaste)
+})
+
+onDeactivated(() => {
+  document.removeEventListener('paste', handlePaste)
 })
 
 onUnmounted(() => {
