@@ -6,9 +6,10 @@ export function getUserList(params) {
     url:    '/v1/user/list',
     method: 'get',
     params: {
-      keyword:  params.keyword  || undefined,
-      page:     params.page     || 1,
-      pageSize: params.pageSize || 10,
+      keyword:             params.keyword             || undefined,
+      page:                params.page                || 1,
+      pageSize:            params.pageSize            || 10,
+      excludeSubAccounts:  params.excludeSubAccounts  || undefined,
     },
   })
 }

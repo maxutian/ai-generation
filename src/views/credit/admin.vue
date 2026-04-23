@@ -7,7 +7,19 @@
           <template #header>
             <div class="card-header">
               <span style="font-weight:600;">用户积分余额</span>
-              <el-button size="small" @click="loadBalances">刷新</el-button>
+              <div style="display:flex;gap:8px;">
+                <el-input
+                  v-model="balanceKeyword"
+                  placeholder="搜索用户名/昵称"
+                  size="small"
+                  clearable
+                  style="width:180px;"
+                  @clear="handleBalanceSearch"
+                  @keyup.enter="handleBalanceSearch"
+                />
+                <el-button size="small" type="primary" @click="handleBalanceSearch">搜索</el-button>
+                <el-button size="small" @click="loadBalances">刷新</el-button>
+              </div>
             </div>
           </template>
           <el-table :data="balanceList" v-loading="balanceLoading" stripe>
@@ -36,6 +48,16 @@
               </template>
             </el-table-column>
           </el-table>
+          <el-pagination
+            v-model:current-page="balancePage"
+            v-model:page-size="balancePageSize"
+            :total="balanceTotal"
+            :page-sizes="[10, 20, 50]"
+            layout="total, sizes, prev, pager, next"
+            style="margin-top: 12px; justify-content: flex-end;"
+            @size-change="loadBalances"
+            @current-change="loadBalances"
+          />
         </el-card>
       </el-col>
 
@@ -206,6 +228,10 @@ import { getUserList } from '@/api/user'
 
 const balanceList    = ref([])
 const balanceLoading = ref(false)
+const balancePage    = ref(1)
+const balancePageSize = ref(10)
+const balanceTotal   = ref(0)
+const balanceKeyword = ref('')
 const userMap        = ref({})   // userId -> { username, nickname }
 
 const priceList    = ref([])
@@ -225,17 +251,25 @@ const adjustForm    = ref({
   amount: 0, description: '管理员调整',
 })
 
+function handleBalanceSearch() {
+  balancePage.value = 1
+  loadBalances()
+}
+
 async function loadBalances() {
   balanceLoading.value = true
   try {
     const [balRes, userRes] = await Promise.all([
       adminGetAllBalances(),
-      getUserList({ page: 1, pageSize: 100 }),
+      getUserList({ page: balancePage.value, pageSize: balancePageSize.value, excludeSubAccounts: true, keyword: balanceKeyword.value || undefined }),
     ])
     const users = userRes.data?.list || []
-    userMap.value = Object.fromEntries(users.map(u => [u.id, u]))
+    balanceTotal.value = userRes.data?.total || 0
 
-    // 以全量用户为基础，补全没有积分记录的用户（余额显示 0）
+    // 合并用户信息到 userMap（只存当前页，用于显示用户名）
+    users.forEach(u => { userMap.value[u.id] = u })
+
+    // 以当前页用户为基础，补全没有积分记录的用户（余额显示 0）
     const creditMap = Object.fromEntries((balRes.data || []).map(c => [c.userId, c]))
     balanceList.value = users.map(u => creditMap[u.id] ?? { userId: u.id, balance: 0 })
   } finally {
