@@ -138,15 +138,15 @@
 
           <div class="workflow-dialog-field workflow-dialog-field--full">
             <label>内置 Prompt</label>
-            <el-input
+            <WorkflowRichTextEditor
               v-model="preflightForm.prompt"
-              type="textarea"
               :rows="5"
-              resize="none"
-              maxlength="4000"
-              show-word-limit
+              :mention-items="preflightPromptMentionItems"
               placeholder="填写内置 prompt，用于提取文字或生成图片。"
             />
+            <div v-if="preflightPromptMentionItems.length" class="workflow-dialog-field-hint">
+              输入 `@` 可插入依赖项引用
+            </div>
           </div>
         </section>
 
@@ -216,10 +216,10 @@
               class="workflow-dialog-field workflow-dialog-field--full"
             >
               <label>文字输出框</label>
-              <el-input
-                type="textarea"
+              <WorkflowRichTextEditor
+                :model-value="''"
+                readonly
                 :rows="4"
-                resize="none"
                 placeholder="运行时用户在这里输入的内容，会直接作为当前模块的文字输出值"
               />
             </div>
@@ -228,14 +228,107 @@
       </div>
     </template>
 
-    <div v-else class="workflow-dialog-empty">
-      自动化模块弹窗待接入。
-    </div>
+    <template v-else>
+      <div class="workflow-dialog-body">
+        <section class="workflow-dialog-section">
+          <div class="workflow-dialog-section-head">
+            <h3>基本信息</h3>
+          </div>
+
+          <div class="workflow-dialog-grid">
+            <div class="workflow-dialog-field workflow-dialog-field--full">
+              <label>模块名称</label>
+              <el-input
+                v-model="automationForm.title"
+                maxlength="100"
+                placeholder="如：场景图批量生成"
+              />
+            </div>
+
+            <div class="workflow-dialog-field workflow-dialog-field--full">
+              <label>依赖项选择</label>
+              <el-select
+                v-model="automationForm.dependencyIds"
+                multiple
+                filterable
+                collapse-tags
+                collapse-tags-tooltip
+                placeholder="选择当前 flow 中的前置模块"
+                no-data-text="当前没有可依赖的前置模块"
+              >
+                <el-option
+                  v-for="module in automationDependencyOptions"
+                  :key="module.id"
+                  :label="module.label"
+                  :value="module.id"
+                />
+              </el-select>
+            </div>
+
+            <div class="workflow-dialog-field workflow-dialog-field--full">
+              <label>内置 Prompt</label>
+              <WorkflowRichTextEditor
+                v-model="automationForm.prompt"
+                :rows="6"
+                :mention-items="automationPromptMentionItems"
+                placeholder="填写当前自动化模块的生成 Prompt。"
+              />
+              <div v-if="automationPromptMentionItems.length" class="workflow-dialog-field-hint">
+                输入 `@` 可插入依赖项引用
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="workflow-dialog-section">
+          <div class="workflow-dialog-section-head">
+            <h3>输出信息</h3>
+          </div>
+
+          <div class="workflow-dialog-grid">
+            <div class="workflow-dialog-field">
+              <label>图片比例</label>
+              <el-select v-model="automationForm.aspectRatio">
+                <el-option
+                  v-for="option in aspectRatioOptions"
+                  :key="option"
+                  :label="option"
+                  :value="option"
+                />
+              </el-select>
+            </div>
+
+            <div class="workflow-dialog-field">
+              <label>图片分辨率</label>
+              <el-select v-model="automationForm.resolution">
+                <el-option
+                  v-for="option in resolutionOptions"
+                  :key="option"
+                  :label="option"
+                  :value="option"
+                />
+              </el-select>
+            </div>
+
+            <div class="workflow-dialog-field">
+              <label>图片数量</label>
+              <el-input-number
+                v-model="automationForm.count"
+                :min="1"
+                :step="1"
+                step-strictly
+                controls-position="right"
+              />
+            </div>
+          </div>
+        </section>
+
+      </div>
+    </template>
 
     <template #footer>
       <el-button @click="dialogVisible = false">取消</el-button>
       <el-button
-        v-if="isPreflight"
         type="primary"
         @click="handleConfirm"
       >
@@ -252,7 +345,9 @@ import {
   CirclePlus,
   Delete,
 } from '@element-plus/icons-vue'
+import WorkflowRichTextEditor from './workflow-rich-text-editor.vue'
 import type {
+  AutomationModuleDefinition,
   BindingDefinition,
   ModuleFormDefinition,
   ModuleOutputDefinition,
@@ -261,6 +356,7 @@ import type {
   WorkflowModuleDefinition,
   WorkflowModuleType,
 } from '../types/workflow'
+import { buildMentionItemsFromBindings } from './workflow-rich-text-utils'
 
 defineOptions({ name: 'WorkflowAddModuleDialog' })
 
@@ -282,6 +378,15 @@ interface PreflightDialogState {
   fields: PreflightFieldDraft[]
   outputType: PreflightOutputType
   allowManualUpload: boolean
+  aspectRatio: string
+  resolution: string
+  count: number
+}
+
+interface AutomationDialogState {
+  title: string
+  dependencyIds: string[]
+  prompt: string
   aspectRatio: string
   resolution: string
   count: number
@@ -309,6 +414,10 @@ const emit = defineEmits<{
 
 const aspectRatioOptions = ['1:1', '3:4', '4:3', '9:16', '16:9']
 const resolutionOptions = ['1K', '2K', '4K']
+const DEFAULT_AUTOMATION_CONTINUE_GENERATE = true
+const DEFAULT_AUTOMATION_RESET_ON_REGENERATE = false
+const DEFAULT_AUTOMATION_SELECTABLE = true
+const DEFAULT_AUTOMATION_INCLUDE_IN_FINAL_CONFIRMATION = true
 
 const preflightFieldTypeLabelMap: Record<PreflightFieldType, string> = {
   image: '图片',
@@ -317,6 +426,7 @@ const preflightFieldTypeLabelMap: Record<PreflightFieldType, string> = {
 }
 
 const preflightForm = reactive<PreflightDialogState>(createEmptyPreflightDialogState())
+const automationForm = reactive<AutomationDialogState>(createEmptyAutomationDialogState())
 
 const dialogVisible = computed({
   get: () => props.modelValue,
@@ -324,14 +434,18 @@ const dialogVisible = computed({
 })
 
 const isPreflight = computed(() => props.moduleType === 'preflight')
+const isAutomation = computed(() => props.moduleType === 'automation')
 const editingPreflightModule = computed(() =>
   props.editingModule && isPreflightModule(props.editingModule) ? props.editingModule : null,
 )
-const isEditing = computed(() => Boolean(editingPreflightModule.value))
+const editingAutomationModule = computed(() =>
+  props.editingModule && isAutomationModule(props.editingModule) ? props.editingModule : null,
+)
+const isEditing = computed(() => Boolean(editingPreflightModule.value || editingAutomationModule.value))
 const dialogTitle = computed(() =>
   props.moduleType === 'preflight'
     ? (isEditing.value ? '编辑前置模块' : '添加前置模块')
-    : '添加自动化模块',
+    : (isEditing.value ? '编辑自动化模块' : '添加自动化模块'),
 )
 const confirmButtonText = computed(() => (isEditing.value ? '保存修改' : '确认添加'))
 
@@ -368,11 +482,57 @@ const preflightDependencyOptions = computed<PreflightDependencyOption[]>(() => {
   return Array.from(optionMap.values())
 })
 
+const automationDependencyOptions = computed<PreflightDependencyOption[]>(() => {
+  const optionMap = new Map<string, PreflightDependencyOption>()
+
+  preflightModules.value.forEach(module => {
+    optionMap.set(module.id, {
+      id: module.id,
+      label: module.title,
+    })
+  })
+
+  editingAutomationModule.value?.bindings.forEach(binding => {
+    if (!binding.sourceModuleId || optionMap.has(binding.sourceModuleId)) return
+
+    optionMap.set(binding.sourceModuleId, {
+      id: binding.sourceModuleId,
+      label: `${binding.label || binding.key}（已删除）`,
+    })
+  })
+
+  return Array.from(optionMap.values())
+})
+
+const preflightPromptMentionItems = computed(() =>
+  buildMentionItemsFromBindings(buildPreflightBindings(), props.modules),
+)
+
+const automationPromptMentionItems = computed(() =>
+  buildMentionItemsFromBindings(buildAutomationBindings(), props.modules),
+)
+
 function isPreflightModule(module: WorkflowModuleDefinition): module is PreflightModuleDefinition {
   return module.type === 'preflight'
 }
 
+function isAutomationModule(module: WorkflowModuleDefinition): module is AutomationModuleDefinition {
+  return module.type === 'automation'
+}
+
 function handleConfirm() {
+  if (isAutomation.value) {
+    const errorMessage = validateAutomationForm()
+    if (errorMessage) {
+      ElMessage.warning(errorMessage)
+      return
+    }
+
+    emit('submit', buildAutomationModuleDefinition())
+    dialogVisible.value = false
+    return
+  }
+
   if (!isPreflight.value) {
     dialogVisible.value = false
     return
@@ -459,8 +619,8 @@ function buildPreflightBindings(): BindingDefinition[] {
 
   return preflightForm.dependencyIds.flatMap((moduleId, index) => {
     const module = moduleMap.get(moduleId)
+    const preservedBinding = preservedBindingMap.get(moduleId)
     if (!module) {
-      const preservedBinding = preservedBindingMap.get(moduleId)
       return preservedBinding ? [{ ...preservedBinding }] : []
     }
 
@@ -474,7 +634,7 @@ function buildPreflightBindings(): BindingDefinition[] {
           : 'all_results'
 
     return [{
-      key: buildBindingKey(module, index),
+      key: preservedBinding?.key || buildBindingKey(module, index),
       label: module.title,
       sourceModuleId: module.id,
       sourceOutputKey: preferredOutputKey,
@@ -574,6 +734,73 @@ function buildPreflightOutputDefinition(): ModuleOutputDefinition {
   }
 }
 
+function buildAutomationModuleDefinition(): AutomationModuleDefinition {
+  const baseModule = editingAutomationModule.value
+
+  return {
+    id: baseModule?.id || createModuleId(),
+    type: 'automation',
+    title: automationForm.title.trim(),
+    enabled: baseModule?.enabled ?? true,
+    order: baseModule?.order ?? getNextModuleOrder('automation'),
+    bindings: buildAutomationBindings(),
+    prompt: buildAutomationPromptDefinition(),
+    generate: {
+      count: automationForm.count,
+      aspectRatio: automationForm.aspectRatio,
+      resolution: automationForm.resolution,
+      continueGenerate: DEFAULT_AUTOMATION_CONTINUE_GENERATE,
+      resetOnRegenerate: DEFAULT_AUTOMATION_RESET_ON_REGENERATE,
+    },
+    result: {
+      selectable: DEFAULT_AUTOMATION_SELECTABLE,
+      includeInFinalConfirmation: DEFAULT_AUTOMATION_INCLUDE_IN_FINAL_CONFIRMATION,
+    },
+    ui: baseModule?.ui,
+  }
+}
+
+function buildAutomationPromptDefinition(): PromptDefinition {
+  return {
+    template: automationForm.prompt.trim(),
+    appendPrompt: false,
+  }
+}
+
+function buildAutomationBindings(): BindingDefinition[] {
+  const moduleMap = new Map(preflightModules.value.map(module => [module.id, module]))
+  const preservedBindingMap = new Map(
+    (editingAutomationModule.value?.bindings || []).map(binding => [binding.sourceModuleId, binding]),
+  )
+
+  return automationForm.dependencyIds.flatMap((moduleId, index) => {
+    const module = moduleMap.get(moduleId)
+    const preservedBinding = preservedBindingMap.get(moduleId)
+    if (!module) {
+      return preservedBinding ? [{ ...preservedBinding }] : []
+    }
+
+    const isTextOutput = module.output.valueType === 'text'
+    const preferredOutputKey = isTextOutput
+      ? 'text'
+      : module.output.exposeOutputs.includes('selected_list')
+        ? 'selected_list'
+        : module.output.exposeOutputs.includes('selected')
+          ? 'selected'
+          : 'all_results'
+
+    return [{
+      key: preservedBinding?.key || buildBindingKey(module, index),
+      label: module.title,
+      sourceModuleId: module.id,
+      sourceOutputKey: preferredOutputKey,
+      valueType: module.output.valueType,
+      required: true,
+      description: `依赖前置模块「${module.title}」的输出`,
+    }]
+  })
+}
+
 function validatePreflightForm() {
   if (!preflightForm.title.trim()) {
     return '请输入模块名称'
@@ -610,6 +837,30 @@ function validatePreflightForm() {
   return ''
 }
 
+function validateAutomationForm() {
+  if (!automationForm.title.trim()) {
+    return '请输入模块名称'
+  }
+
+  if (!automationForm.prompt.trim()) {
+    return '请输入内置 Prompt'
+  }
+
+  if (!automationForm.aspectRatio) {
+    return '请选择图片比例'
+  }
+
+  if (!automationForm.resolution) {
+    return '请选择图片分辨率'
+  }
+
+  if (!Number.isFinite(Number(automationForm.count)) || Number(automationForm.count) < 1) {
+    return '图片数量至少为 1'
+  }
+
+  return ''
+}
+
 function getNextModuleOrder(type: WorkflowModuleType) {
   const orders = props.modules
     .filter(module => module.type === type)
@@ -632,8 +883,20 @@ function createEmptyPreflightDialogState(): PreflightDialogState {
   }
 }
 
+function createEmptyAutomationDialogState(): AutomationDialogState {
+  return {
+    title: '',
+    dependencyIds: [],
+    prompt: '',
+    aspectRatio: '3:4',
+    resolution: '2K',
+    count: 4,
+  }
+}
+
 function resetForm() {
   applyPreflightDialogState(createEmptyPreflightDialogState())
+  applyAutomationDialogState(createEmptyAutomationDialogState())
 }
 
 function applyPreflightDialogState(nextState: PreflightDialogState) {
@@ -646,6 +909,15 @@ function applyPreflightDialogState(nextState: PreflightDialogState) {
   preflightForm.aspectRatio = nextState.aspectRatio
   preflightForm.resolution = nextState.resolution
   preflightForm.count = nextState.count
+}
+
+function applyAutomationDialogState(nextState: AutomationDialogState) {
+  automationForm.title = nextState.title
+  automationForm.dependencyIds = [...nextState.dependencyIds]
+  automationForm.prompt = nextState.prompt
+  automationForm.aspectRatio = nextState.aspectRatio
+  automationForm.resolution = nextState.resolution
+  automationForm.count = nextState.count
 }
 
 function createPreflightDialogStateFromModule(module: PreflightModuleDefinition): PreflightDialogState {
@@ -666,6 +938,17 @@ function createPreflightDialogStateFromModule(module: PreflightModuleDefinition)
     allowManualUpload: Boolean(module.output.allowManualUpload),
     aspectRatio: module.generate?.aspectRatio || '1:1',
     resolution: module.generate?.resolution || '1K',
+    count: Math.max(1, Number(module.generate?.count) || 1),
+  }
+}
+
+function createAutomationDialogStateFromModule(module: AutomationModuleDefinition): AutomationDialogState {
+  return {
+    title: module.title || '',
+    dependencyIds: Array.from(new Set(module.bindings.map(binding => binding.sourceModuleId).filter(Boolean))),
+    prompt: module.prompt?.template || '',
+    aspectRatio: module.generate?.aspectRatio || '3:4',
+    resolution: module.generate?.resolution || '2K',
     count: Math.max(1, Number(module.generate?.count) || 1),
   }
 }
@@ -712,14 +995,26 @@ watch(
 watch(
   () => [props.modelValue, props.moduleType, props.editingModule] as const,
   ([visible]) => {
-    if (!visible || !isPreflight.value) return
+    if (!visible) return
 
-    if (editingPreflightModule.value) {
-      applyPreflightDialogState(createPreflightDialogStateFromModule(editingPreflightModule.value))
+    if (isPreflight.value) {
+      if (editingPreflightModule.value) {
+        applyPreflightDialogState(createPreflightDialogStateFromModule(editingPreflightModule.value))
+        return
+      }
+
+      applyPreflightDialogState(createEmptyPreflightDialogState())
       return
     }
 
-    resetForm()
+    if (isAutomation.value) {
+      if (editingAutomationModule.value) {
+        applyAutomationDialogState(createAutomationDialogStateFromModule(editingAutomationModule.value))
+        return
+      }
+
+      applyAutomationDialogState(createEmptyAutomationDialogState())
+    }
   },
   { immediate: true },
 )
@@ -772,6 +1067,12 @@ watch(
   font-size: 13px;
   font-weight: 600;
   color: var(--text-secondary);
+}
+
+.workflow-dialog-field-hint {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-muted);
 }
 
 .workflow-dialog-field--full {
