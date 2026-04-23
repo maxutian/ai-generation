@@ -15,6 +15,19 @@ export const constantRoutes = [
     meta: { title: '404', hidden: true },
   },
   {
+    path: '/design/workflows/editor',
+    component: () => import('@/layout/index.vue'),
+    meta: { hidden: true },
+    children: [
+      {
+        path: '',
+        name: 'WorkflowEditorPage',
+        component: () => import('@/views/design/workflows/editor.vue'),
+        meta: { title: 'Workflow 编辑器', hidden: true },
+      },
+    ],
+  },
+  {
     path: '/',
     redirect: '/image/studio',
   },

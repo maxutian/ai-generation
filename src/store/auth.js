@@ -15,6 +15,7 @@ const componentMap = {
   'image/studio':       () => import('@/views/image/studio.vue'),
   'image/history':      () => import('@/views/image/history.vue'),
   'image/promptGen':    () => import('@/views/image/promptGen.vue'),
+  'design/workflows/editor': () => import('@/views/design/workflows/editor.vue'),
   'prompt/history':     () => import('@/views/prompt/history.vue'),
   'prompt/preset':      () => import('@/views/prompt/preset.vue'),
   'system/menu':        () => import('@/views/system/menu.vue'),
