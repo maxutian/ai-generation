@@ -587,6 +587,7 @@ function normalizeModel(modelId) {
   }
   if (modelId === 'two-stage') return 'two-stage'
   if (modelId.startsWith('seedream')) return 'seedream'
+  if (modelId.startsWith('gpt-image')) return 'gpt-image'
   if (modelId.includes('pro-image')) return 'gemini-pro'
   if (modelId.includes('2.5-flash-image')) return 'gemini-nano'
   return 'gemini-flash'

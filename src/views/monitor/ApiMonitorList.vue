@@ -21,6 +21,7 @@
           <el-option label="poloai" value="poloai" />
           <el-option label="poloai-h" value="poloai-h" />
           <el-option label="comfly" value="comfly" />
+          <el-option label="gpt-image" value="gpt-image" />
         </el-select>
         <el-select
           v-model="filterSuccess"
@@ -47,7 +48,7 @@
       style="width:100%;margin-top:16px"
     >
       <el-table-column prop="requestTime" label="请求时间" width="180" />
-      <el-table-column prop="channel" label="渠道" width="100">
+      <el-table-column prop="channel" label="渠道" width="120">
         <template #default="{ row }">
           <el-tag size="small" :type="channelTagType(row.channel)">
             {{ row.channel }}
@@ -108,6 +109,7 @@ function channelTagType(channel) {
   if (channel === 'direct') return 'primary'
   if (channel === 'poloai') return 'warning'
   if (channel === 'comfly') return 'success'
+  if (channel === 'gpt-image') return 'danger'
   return 'info'
 }
 
