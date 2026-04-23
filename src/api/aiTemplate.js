@@ -32,3 +32,10 @@ export function updateAiTemplate(id, data) {
     data,
   })
 }
+
+export function deleteAiTemplate(id) {
+  return request({
+    url: `/v1/ai-template/${id}`,
+    method: 'delete',
+  })
+}

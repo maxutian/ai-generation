@@ -67,6 +67,21 @@
             </div>
           </div>
 
+          <el-upload
+            v-else-if="module.output.allowManualUpload && !props.readonly"
+            class="workflow-detail-selected-preview workflow-detail-upload"
+            :auto-upload="false"
+            accept="image/*"
+            :show-file-list="false"
+            :on-change="file => handleOutputImageUpload(module, file)"
+          >
+            <div class="workflow-detail-selected-upload-body">
+              <el-icon><Picture /></el-icon>
+              <span>未选中</span>
+              <span class="workflow-detail-selected-upload-hint">点击上传</span>
+            </div>
+          </el-upload>
+
           <div
             v-else-if="module.output.allowManualUpload"
             class="workflow-detail-selected-preview workflow-detail-upload"
@@ -74,9 +89,7 @@
             <div class="workflow-detail-selected-upload-body">
               <el-icon><Picture /></el-icon>
               <span>未选中</span>
-              <span class="workflow-detail-selected-upload-hint">
-                {{ props.readonly ? '编辑态禁用' : '点击上传' }}
-              </span>
+              <span class="workflow-detail-selected-upload-hint">编辑态禁用</span>
             </div>
           </div>
 
@@ -112,7 +125,27 @@
             </div>
 
             <div v-if="isImageField(field)" class="workflow-upload-field">
+              <el-upload
+                v-if="!props.readonly"
+                v-show="!getFieldImageList(activeModule.id, field).length"
+                class="workflow-upload-trigger"
+                :auto-upload="false"
+                accept="image/*"
+                :show-file-list="false"
+                :on-change="file => handleFieldImageUpload(activeModule.id, field, file)"
+              >
+                <div class="workflow-upload-dragger">
+                  <div class="workflow-upload-placeholder">
+                    <div class="workflow-upload-title">{{ field.placeholder || `上传${field.label}` }}</div>
+                    <div class="workflow-upload-desc">
+                      {{ field.description || `支持图片上传，最多 ${getFieldMaxItems(field)} 张` }}
+                    </div>
+                  </div>
+                </div>
+              </el-upload>
+
               <div
+                v-else
                 v-show="!getFieldImageList(activeModule.id, field).length"
                 class="workflow-upload-dragger workflow-upload-dragger--disabled"
               >
@@ -128,6 +161,16 @@
                 v-if="getFieldImageList(activeModule.id, field).length"
                 class="workflow-uploaded-list"
               >
+                <div v-if="!props.readonly && canAppendFieldImages(activeModule.id, field)" class="workflow-uploaded-actions">
+                  <el-upload
+                    :auto-upload="false"
+                    accept="image/*"
+                    :show-file-list="false"
+                    :on-change="file => handleFieldImageUpload(activeModule.id, field, file)"
+                  >
+                    <el-button size="small" plain>继续上传</el-button>
+                  </el-upload>
+                </div>
                 <div class="workflow-uploaded-grid">
                   <div
                     v-for="(image, index) in getFieldImageList(activeModule.id, field)"
@@ -137,6 +180,14 @@
                   >
                     <img :src="image.url" :alt="image.name" loading="lazy" />
                     <div class="workflow-thumb-index">{{ index + 1 }}</div>
+                    <button
+                      v-if="!props.readonly"
+                      type="button"
+                      class="workflow-thumb-remove"
+                      @click.stop="removeFieldImage(activeModule.id, field, image.id)"
+                    >
+                      <el-icon><Close /></el-icon>
+                    </button>
                   </div>
                 </div>
               </div>
@@ -145,24 +196,24 @@
             <el-input
               v-else-if="field.type === 'text_input'"
               v-model="activeModuleState.values[field.bindKey]"
-              disabled
+              :disabled="props.readonly"
               :placeholder="field.placeholder || `请输入${field.label}`"
             />
 
-            <el-input
+            <WorkflowRichTextEditor
               v-else-if="field.type === 'textarea'"
-              v-model="activeModuleState.values[field.bindKey]"
-              disabled
-              type="textarea"
+              :model-value="getFieldTextValue(activeModule.id, field)"
+              :mention-items="activeModuleMentionItems"
+              :readonly="props.readonly"
               :rows="4"
-              resize="none"
               :placeholder="field.placeholder || `请输入${field.label}`"
+              @update:model-value="setFieldTextValue(activeModule.id, field, $event)"
             />
 
             <el-input-number
               v-else-if="field.type === 'number_input'"
               v-model="activeModuleState.values[field.bindKey]"
-              disabled
+              :disabled="props.readonly"
               :min="0"
               :step="1"
               controls-position="right"
@@ -172,7 +223,7 @@
             <el-switch
               v-else-if="field.type === 'switch'"
               v-model="activeModuleState.values[field.bindKey]"
-              disabled
+              :disabled="props.readonly"
               inline-prompt
               active-text="开"
               inactive-text="关"
@@ -181,7 +232,7 @@
             <el-select
               v-else-if="field.type === 'select'"
               v-model="activeModuleState.values[field.bindKey]"
-              disabled
+              :disabled="props.readonly"
               class="workflow-select-field"
               :placeholder="field.placeholder || `请选择${field.label}`"
             >
@@ -196,7 +247,7 @@
             <el-select
               v-else-if="field.type === 'multi_select'"
               v-model="activeModuleState.values[field.bindKey]"
-              disabled
+              :disabled="props.readonly"
               multiple
               collapse-tags
               collapse-tags-tooltip
@@ -217,6 +268,26 @@
           </article>
         </div>
 
+        <article
+          v-if="activeModule && activeTextOutputField"
+          class="workflow-module-field-card workflow-module-field-card--output"
+        >
+          <div class="workflow-module-field-head">
+            <div class="workflow-module-field-title">
+              <span>{{ activeTextOutputField.label }}</span>
+            </div>
+          </div>
+
+          <WorkflowRichTextEditor
+            :model-value="getFieldTextValue(activeModule.id, activeTextOutputField)"
+            :mention-items="activeModuleMentionItems"
+            :readonly="props.readonly"
+            :rows="5"
+            :placeholder="activeTextOutputField.placeholder || `请输入${activeTextOutputField.label}`"
+            @update:model-value="setFieldTextValue(activeModule.id, activeTextOutputField, $event)"
+          />
+        </article>
+
         <div
           v-if="showActiveGenerateAction"
           class="workflow-module-generate-section"
@@ -226,6 +297,7 @@
             plain
             class="workflow-module-generate-btn"
             :disabled="isActiveGenerateDisabled"
+            @click="handleGenerateModule(activeModule)"
           >
             {{ activeGenerateButtonText }}
           </el-button>
@@ -253,7 +325,6 @@
       <div class="workflow-preflight-empty-icon">
         <el-icon><Picture /></el-icon>
       </div>
-      <h3>当前没有前置模块</h3>
     </div>
 
     <el-image-viewer
@@ -270,16 +341,22 @@ import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { UploadFile } from 'element-plus'
 import {
+  Close,
   Picture,
   Edit,
   Delete,
 } from '@element-plus/icons-vue'
+import WorkflowRichTextEditor from './workflow-rich-text-editor.vue'
 import type {
   BindingDefinition,
   ModuleFormDefinition,
   PreflightModuleDefinition,
   WorkflowModuleDefinition,
 } from '../types/workflow'
+import {
+  buildMentionItemsFromBindings,
+  renderBindingTemplateAsPlainText,
+} from './workflow-rich-text-utils'
 
 defineOptions({ name: 'WorkflowPreflightWorkbench' })
 
@@ -349,6 +426,10 @@ const activeGenerateButtonText = computed(() => {
 
 const activeModuleDependencyLabels = computed(() =>
   activeModule.value ? getDependencyLabels(activeModule.value) : [],
+)
+
+const activeModuleMentionItems = computed(() =>
+  activeModule.value ? buildMentionItemsFromBindings(activeModule.value.bindings, props.modules) : [],
 )
 
 const canActiveModuleGenerate = computed(() =>
@@ -504,7 +585,11 @@ function getModuleTextOutput(module: PreflightModuleDefinition) {
 }
 
 function getModuleTextOutputSummary(module: PreflightModuleDefinition) {
-  const text = getModuleTextOutput(module).trim()
+  const text = renderBindingTemplateAsPlainText(
+    getModuleTextOutput(module),
+    buildMentionItemsFromBindings(module.bindings, props.modules),
+  ).trim()
+
   if (text) {
     return text.length > 28 ? `${text.slice(0, 28)}...` : text
   }
@@ -523,6 +608,15 @@ function getModuleTextOutputSummary(module: PreflightModuleDefinition) {
 function getFieldImageList(moduleId: string, field: ModuleFormDefinition) {
   const value = getModuleState(moduleId).values[field.bindKey]
   return normalizePreviewImageList(value)
+}
+
+function getFieldTextValue(moduleId: string, field: ModuleFormDefinition) {
+  const value = getModuleState(moduleId).values[field.bindKey]
+  return String(value || '')
+}
+
+function setFieldTextValue(moduleId: string, field: ModuleFormDefinition, value: string) {
+  getModuleState(moduleId).values[field.bindKey] = value
 }
 
 function getModuleOutputImages(module: PreflightModuleDefinition) {
@@ -582,6 +676,10 @@ function isMultiImageField(field: ModuleFormDefinition) {
 
 function getFieldMaxItems(field: ModuleFormDefinition) {
   return Math.max(1, Number(field.maxItems) || (field.type === 'image_list_upload' ? 9 : 1))
+}
+
+function canAppendFieldImages(moduleId: string, field: ModuleFormDefinition) {
+  return getFieldImageList(moduleId, field).length < getFieldMaxItems(field)
 }
 
 function resolveOutputMaxItems(module: PreflightModuleDefinition) {
@@ -737,6 +835,25 @@ function removeOutputImage(module: PreflightModuleDefinition, imageId: string) {
   syncOutputSelection(module, state)
 }
 
+function handleGenerateModule(module: PreflightModuleDefinition) {
+  if (props.readonly) return
+
+  if (!hasSatisfiedDependencies(module)) {
+    ElMessage.warning('请先补齐当前模块依赖项')
+    return
+  }
+
+  const state = getModuleState(module.id)
+  state.outputImages.forEach(revokePreviewImage)
+  state.outputImages = Array.from(
+    { length: resolveOutputMaxItems(module) },
+    (_value, index) => createGeneratedPreviewImage(module, index),
+  )
+  syncOutputSelection(module, state)
+
+  ElMessage.success(`已根据模板生成 ${state.outputImages.length} 张演示结果`)
+}
+
 function createPreviewImage(file: File): PreviewImageItem {
   return {
     id: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
@@ -744,6 +861,54 @@ function createPreviewImage(file: File): PreviewImageItem {
     url: URL.createObjectURL(file),
     isObjectUrl: true,
   }
+}
+
+function createGeneratedPreviewImage(module: PreflightModuleDefinition, index: number): PreviewImageItem {
+  const order = index + 1
+  const svg = `
+    <svg xmlns="http://www.w3.org/2000/svg" width="960" height="1200" viewBox="0 0 960 1200">
+      <defs>
+        <linearGradient id="workflow-gradient-${order}" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="#e0f2fe" />
+          <stop offset="100%" stop-color="#fef3c7" />
+        </linearGradient>
+      </defs>
+      <rect width="960" height="1200" rx="36" fill="url(#workflow-gradient-${order})" />
+      <rect x="56" y="56" width="848" height="1088" rx="28" fill="rgba(255,255,255,0.72)" />
+      <text x="84" y="150" fill="#0f172a" font-size="44" font-family="Arial, sans-serif" font-weight="700">
+        ${escapeSvgText(module.title)}
+      </text>
+      <text x="84" y="214" fill="#475569" font-size="26" font-family="Arial, sans-serif">
+        演示结果 #${order}
+      </text>
+      <text x="84" y="274" fill="#64748b" font-size="24" font-family="Arial, sans-serif">
+        ${escapeSvgText(resolveAspectRatioHint(module))}
+      </text>
+    </svg>
+  `.trim()
+
+  return {
+    id: `generated-${module.id}-${order}-${Date.now()}`,
+    name: `${module.title}-${order}.svg`,
+    url: `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`,
+    isObjectUrl: false,
+  }
+}
+
+function resolveAspectRatioHint(module: PreflightModuleDefinition) {
+  const count = resolveOutputMaxItems(module)
+  const ratio = module.generate?.aspectRatio || '1:1'
+  const resolution = module.generate?.resolution || '1K'
+  return `${count} 张 · ${ratio} · ${resolution}`
+}
+
+function escapeSvgText(value: string) {
+  return String(value || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
 }
 
 function openImagePreview(list: PreviewImageItem[], targetId?: string) {
@@ -1205,6 +1370,23 @@ function getBindingResolvedCount(binding: BindingDefinition) {
   gap: 10px;
 }
 
+.workflow-upload-trigger {
+  width: 100%;
+}
+
+.workflow-upload-trigger :deep(.el-upload) {
+  width: 100%;
+}
+
+.workflow-uploaded-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.workflow-uploaded-actions :deep(.el-upload) {
+  display: inline-flex;
+}
+
 .workflow-upload-dragger {
   width: 100%;
   border: 1px dashed rgba(148, 163, 184, 0.28);
@@ -1281,6 +1463,27 @@ function getBindingResolvedCount(binding: BindingDefinition) {
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.workflow-thumb-remove {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(15, 23, 42, 0.72);
+  color: #fff;
+  cursor: pointer;
+}
+
+.workflow-thumb-remove:hover {
+  background: rgba(220, 38, 38, 0.86);
 }
 
 .workflow-prompt-preview,

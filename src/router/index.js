@@ -28,6 +28,32 @@ export const constantRoutes = [
     ],
   },
   {
+    path: '/design/workflows/marketplace',
+    component: () => import('@/layout/index.vue'),
+    meta: { hidden: true },
+    children: [
+      {
+        path: '',
+        name: 'WorkflowMarketplacePage',
+        component: () => import('@/views/design/workflows/marketplace.vue'),
+        meta: { title: '模板广场', hidden: true },
+      },
+    ],
+  },
+  {
+    path: '/design/workflows/runtime/:id',
+    component: () => import('@/layout/index.vue'),
+    meta: { hidden: true },
+    children: [
+      {
+        path: '',
+        name: 'WorkflowRuntimePage',
+        component: () => import('@/views/design/workflows/runtime.vue'),
+        meta: { title: 'Workflow 运行时', hidden: true },
+      },
+    ],
+  },
+  {
     path: '/',
     redirect: '/image/studio',
   },
