@@ -1,3 +1,5 @@
+# 重要: 页面风格和交互逻辑需要和 src/views/design/productShot.vue 保持一致
+
 # Workflow 设计文档
 
 ## 1. 结论
@@ -239,22 +241,6 @@ interface AutomationModuleDefinition {
 - 汇总最终确认数据
 
 这部分应该由容器和 store 负责，而不是用户配置。
-
-## 7. 默认配置组织方式
-
-现在默认配置应按“一个业务场景一份 workflow”组织：
-
-- `src/views/design/workflows/configs/style-launch.default.ts`
-- `src/views/design/workflows/configs/product-shot.default.ts`
-
-含义如下：
-
-- `style-launch.default.ts`
-  - 只有 `preflight` 模块
-  - 自动化列为空，应隐藏中列
-- `product-shot.default.ts`
-  - 同时包含 `preflight` 和 `automation`
-  - 页面展示左列、中列和右侧确认列
 
 ## 8. 相比之前删掉了什么
 
