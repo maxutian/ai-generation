@@ -12,10 +12,11 @@ export function getPromptHistory(params = {}) {
     url:    '/v1/prompt-history/list',
     method: 'get',
     params: {
-      page:      params.page      || 1,
-      pageSize:  params.pageSize  || 10,
-      startDate: params.startDate || undefined,
-      endDate:   params.endDate   || undefined,
+      page:         params.page         || 1,
+      pageSize:     params.pageSize     || 10,
+      startDate:    params.startDate    || undefined,
+      endDate:      params.endDate      || undefined,
+      targetUserId: params.targetUserId || undefined,
     },
   })
 }

@@ -1,31 +1,23 @@
 <template>
   <div class="preset-page">
 
-    <!-- 顶部标题栏 -->
-    <div class="studio-header">
-      <div class="header-title">
-        <div class="title-icon"><el-icon><Setting /></el-icon></div>
-        <div>
-          <h2>预设管理</h2>
-          <p>管理提示词分析预设，系统内置预设不可修改</p>
-        </div>
+    <!-- 顶栏 -->
+    <div class="top-bar">
+      <h2 class="page-title">预设管理</h2>
+      <div class="top-bar-right">
+        <el-input
+          v-model="keyword" placeholder="搜索预设名称或说明..."
+          clearable size="small" style="width:200px" @input="handleSearch"
+        >
+          <template #prefix><el-icon><Search /></el-icon></template>
+        </el-input>
+        <el-radio-group v-model="filterType" size="small" @change="handleSearch">
+          <el-radio-button value="">全部</el-radio-button>
+          <el-radio-button value="system">系统内置</el-radio-button>
+          <el-radio-button value="custom">我的预设</el-radio-button>
+        </el-radio-group>
+        <el-button type="primary" size="small" :icon="Plus" @click="openDialog()">新增预设</el-button>
       </div>
-      <el-button type="primary" :icon="Plus" @click="openDialog()">新增预设</el-button>
-    </div>
-
-    <!-- 搜索栏 -->
-    <div class="search-bar">
-      <el-input
-        v-model="keyword" placeholder="搜索预设名称或说明..."
-        clearable style="width:300px" @input="handleSearch"
-      >
-        <template #prefix><el-icon><Search /></el-icon></template>
-      </el-input>
-      <el-radio-group v-model="filterType" @change="handleSearch">
-        <el-radio-button value="">全部</el-radio-button>
-        <el-radio-button value="system">系统内置</el-radio-button>
-        <el-radio-button value="custom">我的预设</el-radio-button>
-      </el-radio-group>
     </div>
 
     <!-- 表格 -->
@@ -103,7 +95,7 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Setting, Plus, Search } from '@element-plus/icons-vue'
+import { Plus, Search } from '@element-plus/icons-vue'
 import { listPresets, createPreset, updatePreset, deletePreset } from '@/api/promptPreset'
 
 defineOptions({ name: 'PromptPreset' })
@@ -220,26 +212,6 @@ onMounted(fetchList)
   overflow: hidden;
 }
 
-.studio-header {
-  display: flex; align-items: center; justify-content: space-between;
-  background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
-  border-radius: 16px; padding: 20px 28px; color: #fff;
-  flex-shrink: 0;
-}
-.header-title { display: flex; align-items: center; gap: 16px; }
-.title-icon {
-  width: 48px; height: 48px; border-radius: 12px;
-  background: rgba(255,255,255,.2); display: flex; align-items: center;
-  justify-content: center; font-size: 24px;
-}
-.studio-header h2 { margin: 0; font-size: 20px; font-weight: 700; }
-.studio-header p  { margin: 4px 0 0; font-size: 13px; opacity: .85; }
-
-.search-bar {
-  display: flex; align-items: center; gap: 16px; flex-shrink: 0;
-  background: #fff; border-radius: 12px;
-  padding: 14px 20px; box-shadow: 0 2px 12px rgba(0,0,0,.06);
-}
 
 .table-wrap {
   flex: 1; overflow: auto;

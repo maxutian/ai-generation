@@ -35,3 +35,4 @@ test-results/
 
 # 系统相关文件
 Thumbs.db
+.claude/

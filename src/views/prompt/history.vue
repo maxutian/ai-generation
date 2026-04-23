@@ -1,33 +1,58 @@
 <template>
   <div class="prompt-history-page">
 
-    <!-- 顶部标题栏 -->
-    <div class="studio-header">
-      <div class="header-title">
-        <div class="title-icon"><el-icon><Clock /></el-icon></div>
-        <div>
-          <h2>提示词历史</h2>
-          <p>查看所有 AI 图片理解与提示词生成记录，共 {{ total }} 条</p>
-        </div>
+    <!-- 顶栏 -->
+    <div class="top-bar">
+      <div class="top-bar-left">
+        <h2 class="page-title">提示词历史</h2>
+        <span class="page-count">共 {{ total }} 条</span>
       </div>
-    </div>
-
-    <!-- 筛选栏 -->
-    <div class="filter-bar">
-      <el-date-picker
-        v-model="dateRange"
-        type="daterange"
-        range-separator="至"
-        start-placeholder="开始日期"
-        end-placeholder="结束日期"
-        format="YYYY-MM-DD"
-        value-format="YYYY-MM-DD"
-        clearable size="small"
-        style="width:260px"
-        @change="handleFilterChange"
-      />
-      <el-button size="small" plain @click="handleReset">重置</el-button>
-      <el-button size="small" plain :icon="Refresh" :loading="loading" @click="fetchList">刷新</el-button>
+      <div class="top-bar-right">
+        <el-date-picker
+          v-model="dateRange"
+          type="daterange"
+          range-separator="至"
+          start-placeholder="开始日期"
+          end-placeholder="结束日期"
+          format="YYYY-MM-DD"
+          value-format="YYYY-MM-DD"
+          clearable size="small"
+          style="width:260px"
+          @change="handleFilterChange"
+        />
+        <el-select
+          v-if="isAdmin"
+          v-model="filterSubUserId"
+          placeholder="全部用户"
+          clearable filterable
+          :filter-method="fetchUserOptions"
+          :loading="userLoading"
+          size="small"
+          style="width:160px"
+          @change="handleFilterChange"
+          @clear="handleFilterChange"
+        >
+          <el-option v-for="u in userOptions" :key="u.value" :label="u.label" :value="u.value" />
+        </el-select>
+        <el-select
+          v-if="!isAdmin && subAccounts.length > 0"
+          v-model="filterSubUserId"
+          placeholder="全部（含子账号）"
+          clearable
+          size="small"
+          style="width:160px"
+          @change="handleFilterChange"
+          @clear="handleFilterChange"
+        >
+          <el-option label="自己（主账号）" :value="String(authStore.userInfo?.id)" />
+          <el-option v-for="s in subAccounts" :key="s.subUserId" :label="s.username || s.subUserId" :value="String(s.subUserId)" />
+        </el-select>
+        <!-- <el-tag v-if="isViewingSub" size="small" type="primary" style="margin-left:4px">
+          正在查看：{{ viewingSubName }}
+        </el-tag> -->
+        <el-button size="small" plain @click="handleReset">重置</el-button>
+        <el-button size="small" plain :icon="Refresh" :loading="loading" @click="fetchList" />
+      </div>
     </div>
 
     <!-- 内容区 -->
@@ -53,13 +78,12 @@
 
           <!-- 卡片头部 -->
           <div class="record-header">
-            <div class="record-meta">
-              <span class="record-time">{{ formatTime(record.createdAt) }}</span>
-              <el-tag v-if="record.presetName" size="small" type="purple" class="preset-tag">
-                {{ record.presetName }}
-              </el-tag>
-              <el-tag v-else size="small" type="info">通用分析</el-tag>
-            </div>
+            <span class="record-time">{{ formatTime(record.createdAt) }}</span>
+            <el-tag v-if="(isAdmin || subAccounts.length > 0) && record.username" size="small" type="primary">
+              <span class="record-user-inner"><el-icon><User /></el-icon>{{ record.username }}</span>
+            </el-tag>
+            <el-tag v-if="record.presetName" size="small" type="purple" class="preset-tag">{{ record.presetName }}</el-tag>
+            <el-tag v-else size="small" type="info">通用分析</el-tag>
           </div>
 
           <!-- 主体：原图 + 提示词结果 -->
@@ -86,13 +110,13 @@
 
               <!-- 提示词 -->
               <div class="content-section">
-                <div class="content-label">📝 提示词</div>
+                <div class="content-label"><el-icon><EditPen /></el-icon> 提示词</div>
                 <div class="prompt-text">{{ record.prompt }}</div>
               </div>
 
               <!-- 标签 -->
               <div class="content-section" v-if="record.tags?.length">
-                <div class="content-label">🏷️ 标签</div>
+                <div class="content-label"><el-icon><PriceTag /></el-icon> 标签</div>
                 <div class="tags-wrap">
                   <el-tag
                     v-for="tag in record.tags" :key="tag"
@@ -103,7 +127,7 @@
 
               <!-- 描述 -->
               <div class="content-section" v-if="record.description">
-                <div class="content-label">📋 描述</div>
+                <div class="content-label"><el-icon><Document /></el-icon> 描述</div>
                 <div class="desc-text">{{ record.description }}</div>
               </div>
 
@@ -136,32 +160,61 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
-import { Clock, ZoomIn, Picture, Refresh } from '@element-plus/icons-vue'
+import { Clock, ZoomIn, Picture, Refresh, EditPen, PriceTag, Document, User } from '@element-plus/icons-vue'
 import { getPromptHistory } from '@/api/promptHistory'
+import { listMySubAccounts } from '@/api/subAccount'
+import { getUserList } from '@/api/user'
+import { useAuthStore } from '@/store/auth'
 
 defineOptions({ name: 'PromptHistory' })
 
+const authStore = useAuthStore()
+const isAdmin   = computed(() => authStore.roles?.includes('admin'))
+
 // ── 状态 ──────────────────────────────────────────────────────────────────────
-const list           = ref([])
-const total          = ref(0)
-const page           = ref(1)
-const pageSize       = ref(10)
-const loading        = ref(false)
-const dateRange      = ref(null)
-const previewVisible = ref(false)
-const previewUrl     = ref('')
+const list             = ref([])
+const total            = ref(0)
+const page             = ref(1)
+const pageSize         = ref(10)
+const loading          = ref(false)
+const dateRange        = ref(null)
+const filterSubUserId  = ref('')
+const subAccounts      = ref([])
+const userOptions      = ref([])
+const userLoading      = ref(false)
+const previewVisible   = ref(false)
+const previewUrl       = ref('')
+
+const isViewingSub = computed(() =>
+  !!filterSubUserId.value && filterSubUserId.value !== String(authStore.userInfo?.id)
+)
+const viewingSubName = computed(() => {
+  const s = subAccounts.value.find(s => String(s.subUserId) === filterSubUserId.value)
+  return s ? (s.username || s.nickname || filterSubUserId.value) : filterSubUserId.value
+})
+
+const fetchUserOptions = async (keyword = '') => {
+  userLoading.value = true
+  try {
+    const res = await getUserList({ keyword, page: 1, pageSize: 20 })
+    userOptions.value = (res.data.list || []).map(u => ({ value: String(u.id), label: u.username }))
+  } catch { /* 忽略 */ } finally {
+    userLoading.value = false
+  }
+}
 
 // ── 加载数据 ─────────────────────────────────────────────────────────────────
 const fetchList = async () => {
   loading.value = true
   try {
     const res = await getPromptHistory({
-      page:      page.value,
-      pageSize:  pageSize.value,
-      startDate: dateRange.value?.[0] || undefined,
-      endDate:   dateRange.value?.[1] || undefined,
+      page:         page.value,
+      pageSize:     pageSize.value,
+      startDate:    dateRange.value?.[0] || undefined,
+      endDate:      dateRange.value?.[1] || undefined,
+      targetUserId: filterSubUserId.value || undefined,
     })
     list.value  = res.data.list  || []
     total.value = res.data.total || 0
@@ -178,8 +231,9 @@ const handleFilterChange = () => {
 }
 
 const handleReset = () => {
-  dateRange.value = null
-  page.value      = 1
+  dateRange.value       = null
+  filterSubUserId.value = ''
+  page.value            = 1
   fetchList()
 }
 
@@ -196,7 +250,17 @@ const formatTime = (str) => {
   return str.replace('T', ' ').slice(0, 16)
 }
 
-onMounted(fetchList)
+onMounted(async () => {
+  fetchList()
+  if (isAdmin.value) {
+    fetchUserOptions()
+  } else {
+    try {
+      const res = await listMySubAccounts()
+      subAccounts.value = res.data ?? []
+    } catch { /* 忽略 */ }
+  }
+})
 </script>
 
 <style scoped>
@@ -210,28 +274,6 @@ onMounted(fetchList)
   overflow: hidden;
 }
 
-/* 标题栏 */
-.studio-header {
-  display: flex; align-items: center; justify-content: space-between;
-  background: linear-gradient(135deg, #8b5cf6 0%, #06b6d4 100%);
-  border-radius: 16px; padding: 20px 28px; color: #fff;
-  flex-shrink: 0;
-}
-.header-title { display: flex; align-items: center; gap: 16px; }
-.title-icon {
-  width: 48px; height: 48px; border-radius: 12px;
-  background: rgba(255,255,255,.2); display: flex; align-items: center;
-  justify-content: center; font-size: 24px;
-}
-.studio-header h2 { margin: 0; font-size: 20px; font-weight: 700; }
-.studio-header p  { margin: 4px 0 0; font-size: 13px; opacity: .85; }
-
-/* 筛选栏 */
-.filter-bar {
-  display: flex; align-items: center; gap: 12px; flex-shrink: 0;
-  background: #fff; border-radius: 12px;
-  padding: 14px 20px; box-shadow: 0 2px 12px rgba(0,0,0,.06);
-}
 
 /* 内容区 */
 .history-body {
@@ -268,10 +310,10 @@ onMounted(fetchList)
 }
 
 /* 卡片头部 */
-.record-header { display: flex; align-items: center; }
-.record-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.record-time { font-size: 13px; color: #64748b; font-weight: 500; }
+.record-header { display: flex; flex-direction: row; align-items: center; gap: 8px; flex-wrap: nowrap; }
+.record-time { font-size: 13px; color: #64748b; font-weight: 500; flex-shrink: 0; }
 .preset-tag { background: #f5f3ff; border-color: #ddd6fe; color: #6d28d9; }
+.record-user-inner { display: inline-flex; align-items: center; gap: 3px; }
 
 /* 卡片主体 */
 .record-body {
@@ -303,7 +345,7 @@ onMounted(fetchList)
   flex: 1; display: flex; flex-direction: column; gap: 10px; min-width: 0;
 }
 .content-section { display: flex; flex-direction: column; gap: 4px; }
-.content-label { font-size: 12px; color: #94a3b8; font-weight: 500; }
+.content-label { font-size: 12px; color: #94a3b8; font-weight: 500; display: flex; align-items: center; gap: 4px; }
 
 .prompt-text {
   font-size: 13px; color: #334155; line-height: 1.7;

@@ -1,53 +1,64 @@
 <template>
   <div class="history-page">
 
-    <!-- 顶部标题栏 -->
-    <div class="studio-header">
-      <div class="header-title">
-        <div class="title-icon"><el-icon><Clock /></el-icon></div>
-        <div>
-          <h2>生成历史</h2>
-          <p>查看所有 AI 图片生成记录，共 {{ total }} 条</p>
-        </div>
+    <!-- 顶栏 -->
+    <div class="top-bar">
+      <div class="top-bar-left">
+        <h2 class="page-title">生成历史</h2>
+        <span class="page-count">共 {{ total }} 条</span>
       </div>
-    </div>
-
-    <!-- 筛选栏 -->
-    <div class="filter-bar">
-      <!-- 日期范围 -->
-      <el-date-picker
-        v-model="dateRange"
-        type="daterange"
-        range-separator="至"
-        start-placeholder="开始日期"
-        end-placeholder="结束日期"
-        format="YYYY-MM-DD"
-        value-format="YYYY-MM-DD"
-        clearable
-        size="small"
-        style="width: 260px"
-        @change="handleFilterChange"
-      />
-
-      <!-- 模型筛选 -->
-      <el-select
-        v-model="filterModel"
-        placeholder="全部模型"
-        clearable size="small"
-        style="width: 200px"
-        @change="handleFilterChange"
-      >
-        <el-option
-          v-for="m in IMAGE_MODELS" :key="m.id"
-          :label="m.name" :value="m.id"
+      <div class="top-bar-right">
+        <el-date-picker
+          v-model="dateRange"
+          type="daterange"
+          range-separator="至"
+          start-placeholder="开始日期"
+          end-placeholder="结束日期"
+          format="YYYY-MM-DD"
+          value-format="YYYY-MM-DD"
+          clearable size="small"
+          style="width: 260px"
+          @change="handleFilterChange"
         />
-      </el-select>
-
-      <!-- 重置 -->
-      <el-button size="small" plain @click="handleReset">重置</el-button>
-
-      <!-- 刷新 -->
-      <el-button size="small" plain :icon="Refresh" :loading="loading" @click="fetchList">刷新</el-button>
+        <el-select
+          v-model="filterModel"
+          placeholder="全部模型"
+          clearable size="small"
+          style="width: 200px"
+          @change="handleFilterChange"
+        >
+          <el-option v-for="m in IMAGE_MODELS" :key="m.id" :label="m.name" :value="m.id" />
+        </el-select>
+        <el-select
+          v-if="isAdmin"
+          v-model="filterUserId"
+          placeholder="全部用户"
+          clearable filterable
+          :filter-method="fetchUserOptions"
+          :loading="userLoading"
+          size="small"
+          style="width: 160px"
+          @change="handleFilterChange"
+          @clear="handleFilterChange"
+        >
+          <el-option v-for="u in userOptions" :key="u.value" :label="u.label" :value="u.value" />
+        </el-select>
+        <el-select
+          v-if="!isAdmin && subAccounts.length > 0"
+          v-model="filterUserId"
+          placeholder="全部（含子账号）"
+          clearable
+          size="small"
+          style="width: 160px"
+          @change="handleFilterChange"
+          @clear="handleFilterChange"
+        >
+          <el-option label="自己（主账号）" :value="String(authStore.userInfo?.id)" />
+          <el-option v-for="s in subAccounts" :key="s.subUserId" :label="s.username || s.subUserId" :value="String(s.subUserId)" />
+        </el-select>
+        <el-button size="small" plain @click="handleReset">重置</el-button>
+        <el-button size="small" plain :icon="Refresh" :loading="loading" @click="fetchList" />
+      </div>
     </div>
 
     <!-- 内容区 -->
@@ -75,6 +86,9 @@
           <div class="record-header">
             <div class="record-meta">
               <span class="record-time">{{ formatTime(record.createdAt) }}</span>
+              <el-tag v-if="(isAdmin || isViewingSub || subAccounts.length>0) && record.username" size="small" type="primary" class="record-user">
+                <span class="record-user-inner"><el-icon><User /></el-icon>{{ record.username }}</span>
+              </el-tag>
               <el-tag size="small" type="info" class="record-model">{{ record.model }}</el-tag>
               <el-tag size="small" type="success" v-if="record.aspectRatio">{{ record.aspectRatio }}</el-tag>
               <el-tag size="small" type="warning" v-if="record.resolution">{{ record.resolution }}</el-tag>
@@ -162,15 +176,20 @@
 defineOptions({ name: 'ImageHistory' })
 import { ref, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
-import { Clock, ArrowRight, ZoomIn, ChatLineRound, Refresh } from '@element-plus/icons-vue'
+import { Clock, ArrowRight, ZoomIn, ChatLineRound, Refresh, User } from '@element-plus/icons-vue'
 import { useRouter } from 'vue-router'
 import { getImageHistory } from '@/api/imageHistory'
 import { IMAGE_MODELS } from '@/api/imageStudio'
 import { useImageTransferStore } from '@/store/imageTransfer'
+import { useAuthStore } from '@/store/auth'
 import { compressImage } from '@/utils/imageCompress'
+import { getUserList } from '@/api/user'
+import { listMySubAccounts } from '@/api/subAccount'
 
 const router        = useRouter()
 const transferStore = useImageTransferStore()
+const authStore     = useAuthStore()
+const isAdmin       = computed(() => authStore.roles?.includes('admin'))
 
 // ── 状态 ──────────────────────────────────────────────────────────────────────
 const list           = ref([])
@@ -185,20 +204,45 @@ const previewVisible = ref(false)
 const previewUrls    = ref([])
 const previewIndex   = ref(0)
 
-const hasFilter = computed(() =>
-  (dateRange.value && dateRange.value.length === 2) || !!filterModel.value
+const filterUserId   = ref('')
+const userOptions    = ref([])
+const userLoading    = ref(false)
+const subAccounts    = ref([])
+
+const isViewingSub = computed(() =>
+  !!filterUserId.value && filterUserId.value !== String(authStore.userInfo?.id)
 )
+
+const hasFilter = computed(() =>
+  (dateRange.value && dateRange.value.length === 2) || !!filterModel.value || !!filterUserId.value
+)
+
+const fetchUserOptions = async (keyword = '') => {
+  userLoading.value = true
+  try {
+    const res = await getUserList({ keyword, page: 1, pageSize: 20 })
+    userOptions.value = (res.data.list || []).map(u => ({
+      value: String(u.id),
+      label: u.username,
+    }))
+  } catch {
+    // 忽略
+  } finally {
+    userLoading.value = false
+  }
+}
 
 // ── 加载数据 ─────────────────────────────────────────────────────────────────
 const fetchList = async () => {
   loading.value = true
   try {
     const res = await getImageHistory({
-      page:      page.value,
-      pageSize:  pageSize.value,
-      startDate: dateRange.value?.[0] || undefined,
-      endDate:   dateRange.value?.[1] || undefined,
-      model:     filterModel.value    || undefined,
+      page:         page.value,
+      pageSize:     pageSize.value,
+      startDate:    dateRange.value?.[0] || undefined,
+      endDate:      dateRange.value?.[1] || undefined,
+      model:        filterModel.value    || undefined,
+      targetUserId: filterUserId.value   || undefined,
     })
     list.value  = res.data.list  || []
     total.value = res.data.total || 0
@@ -217,6 +261,7 @@ const handleFilterChange = () => {
 const handleReset = () => {
   dateRange.value   = null
   filterModel.value = ''
+  filterUserId.value = ''
   page.value        = 1
   fetchList()
 }
@@ -266,7 +311,17 @@ const formatTime = (str) => {
   return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`
 }
 
-onMounted(fetchList)
+onMounted(async () => {
+  fetchList()
+  if (isAdmin.value) {
+    fetchUserOptions()
+  } else {
+    try {
+      const res = await listMySubAccounts()
+      subAccounts.value = res.data ?? []
+    } catch { /* 忽略 */ }
+  }
+})
 </script>
 
 <style scoped>
@@ -280,28 +335,6 @@ onMounted(fetchList)
   overflow: hidden;
 }
 
-/* 标题栏 */
-.studio-header {
-  display: flex; align-items: center; justify-content: space-between;
-  background: linear-gradient(135deg, #f59e0b 0%, #ef4444 100%);
-  border-radius: 16px; padding: 20px 28px; color: #fff;
-  flex-shrink: 0;
-}
-.header-title { display: flex; align-items: center; gap: 16px; }
-.title-icon {
-  width: 48px; height: 48px; border-radius: 12px;
-  background: rgba(255,255,255,.2); display: flex; align-items: center;
-  justify-content: center; font-size: 24px;
-}
-.studio-header h2 { margin: 0; font-size: 20px; font-weight: 700; }
-.studio-header p  { margin: 4px 0 0; font-size: 13px; opacity: .85; }
-
-/* 筛选栏 */
-.filter-bar {
-  display: flex; align-items: center; gap: 12px; flex-shrink: 0;
-  background: #fff; border-radius: 12px;
-  padding: 14px 20px; box-shadow: 0 2px 12px rgba(0,0,0,.06);
-}
 
 /* 内容区 */
 .history-body {
@@ -340,6 +373,7 @@ onMounted(fetchList)
 .record-header { display: flex; align-items: center; justify-content: space-between; }
 .record-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .record-time { font-size: 13px; color: #64748b; font-weight: 500; }
+.record-user-inner { display: inline-flex; align-items: center; gap: 3px; }
 .record-model { font-family: monospace; }
 
 .record-prompt {

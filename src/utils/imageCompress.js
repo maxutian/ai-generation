@@ -12,7 +12,7 @@
 
 const MAX_DIMENSION  = 1536   // px，Gemini 最优分辨率区间
 const JPEG_QUALITY   = 0.85
-const SIZE_THRESHOLD = 1 * 1024 * 1024  // 1 MB
+const SIZE_THRESHOLD = 3 * 1024 * 1024  // 1 MB
 
 export async function compressImage(file) {
   if (file.size <= SIZE_THRESHOLD) return file

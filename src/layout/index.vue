@@ -4,8 +4,8 @@
     <el-aside :width="isCollapse ? '64px' : '220px'" class="sidebar">
       <!-- Logo -->
       <div class="logo" :class="{ collapsed: isCollapse }">
-        <el-icon class="logo-icon"><Monitor /></el-icon>
-        <span v-if="!isCollapse" class="logo-text">Admin System</span>
+        <img :src="logoUrl" alt="ZX-AI 电商辅助系统 Logo" class="logo-image" />
+        <span v-if="!isCollapse" class="logo-text">ZX-AI 电商辅助系统</span>
       </div>
 
       <!-- 菜单（从后端动态获取） -->
@@ -67,19 +67,17 @@
             <Fold v-if="!isCollapse" />
             <Expand v-else />
           </el-icon>
-          <!-- 面包屑 -->
-          <el-breadcrumb separator="/">
-            <el-breadcrumb-item
-              v-for="item in breadcrumbs"
-              :key="item.path"
-              :to="item.path"
-            >
-              {{ item.title }}
-            </el-breadcrumb-item>
-          </el-breadcrumb>
         </div>
 
         <div class="header-right">
+          <!-- 积分余额 -->
+          <el-tooltip content="我的积分">
+            <div class="credit-badge" @click="router.push('/credit/balance')">
+              <el-icon><Coin /></el-icon>
+              <span>{{ authStore.credits }}</span>
+            </div>
+          </el-tooltip>
+
           <!-- 全屏 -->
           <el-tooltip content="全屏">
             <el-icon class="header-icon" @click="toggleFullScreen"><FullScreen /></el-icon>
@@ -128,38 +126,20 @@ import { useAuthStore } from '@/store/auth'
 import { useTabsStore } from '@/store/tabs'
 import { ElMessageBox } from 'element-plus'
 import TabsBar from '@/components/TabsBar.vue'
+import logoUrl from '@/assets/images/logo.png'
 
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
 const tabsStore = useTabsStore()
 
+console.log(authStore);
+
 const isCollapse = ref(false)
 
 // 当前激活菜单
 const activeMenu = computed(() => route.path)
 
-// 面包屑：从后端菜单树中找到当前路径的层级
-const breadcrumbs = computed(() => {
-  const result = []
-  const findPath = (menus, path) => {
-    for (const menu of menus) {
-      if (menu.path === path) {
-        result.push({ title: menu.title, path: menu.path })
-        return true
-      }
-      if (menu.children?.length) {
-        if (findPath(menu.children, path)) {
-          result.unshift({ title: menu.title, path: menu.path })
-          return true
-        }
-      }
-    }
-    return false
-  }
-  findPath(authStore.menus, route.path)
-  return result
-})
 
 const toggleCollapse = () => {
   isCollapse.value = !isCollapse.value
@@ -190,8 +170,8 @@ const handleCommand = async (cmd) => {
 }
 
 .sidebar {
-  background: #1e293b;
-  transition: width 0.3s;
+  background: var(--sidebar-bg);
+  transition: width var(--transition-slow);
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -203,9 +183,10 @@ const handleCommand = async (cmd) => {
   align-items: center;
   padding: 0 20px;
   gap: 10px;
-  border-bottom: 1px solid #334155;
+  border-bottom: 1px solid var(--sidebar-border);
   white-space: nowrap;
   overflow: hidden;
+  flex-shrink: 0;
 }
 
 .logo.collapsed {
@@ -213,17 +194,24 @@ const handleCommand = async (cmd) => {
   justify-content: center;
 }
 
-.logo-icon {
-  font-size: 24px;
-  color: #60a5fa;
+.logo-image {
+  width: 28px;
+  height: 28px;
   flex-shrink: 0;
+  display: block;
+  object-fit: contain;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  padding: 2px;
+  box-sizing: border-box;
 }
 
 .logo-text {
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 700;
   color: #f1f5f9;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.3px;
+  font-family: var(--font-sans);
 }
 
 .sidebar-menu {
@@ -238,14 +226,14 @@ const handleCommand = async (cmd) => {
 }
 
 .header {
-  height: 60px !important;
-  background: #fff;
-  border-bottom: 1px solid #e5e7eb;
+  height: var(--header-height) !important;
+  background: var(--header-bg);
+  border-bottom: 1px solid var(--header-border);
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 0 20px;
-  box-shadow: 0 1px 4px rgba(0,0,0,0.08);
+  box-shadow: var(--header-shadow);
 }
 
 .header-left {
@@ -257,14 +245,14 @@ const handleCommand = async (cmd) => {
 .collapse-btn {
   font-size: 20px;
   cursor: pointer;
-  color: #64748b;
+  color: var(--text-muted);
   padding: 4px;
-  border-radius: 4px;
-  transition: all 0.2s;
+  border-radius: var(--radius-sm);
+  transition: all var(--transition-base);
 }
 .collapse-btn:hover {
-  color: #3b82f6;
-  background: #eff6ff;
+  color: var(--brand-primary);
+  background: var(--brand-primary-light);
 }
 
 .header-right {
@@ -276,14 +264,14 @@ const handleCommand = async (cmd) => {
 .header-icon {
   font-size: 18px;
   cursor: pointer;
-  color: #64748b;
+  color: var(--text-muted);
   padding: 6px;
-  border-radius: 6px;
-  transition: all 0.2s;
+  border-radius: var(--radius-md);
+  transition: all var(--transition-base);
 }
 .header-icon:hover {
-  color: #3b82f6;
-  background: #eff6ff;
+  color: var(--brand-primary);
+  background: var(--brand-primary-light);
 }
 
 .user-info {
@@ -292,22 +280,40 @@ const handleCommand = async (cmd) => {
   gap: 8px;
   cursor: pointer;
   padding: 4px 8px;
-  border-radius: 8px;
-  transition: background 0.2s;
+  border-radius: var(--radius-md);
+  transition: background var(--transition-base);
 }
 .user-info:hover {
-  background: #f1f5f9;
+  background: var(--card-border);
 }
 
 .username {
   font-size: 14px;
-  color: #374151;
+  color: var(--text-secondary);
   font-weight: 500;
 }
 
+.credit-badge {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  padding: 4px 10px;
+  border-radius: 20px;
+  background: var(--credit-bg);
+  color: var(--credit-color);
+  font-size: 13px;
+  font-weight: 600;
+  font-family: var(--font-mono);
+  transition: background var(--transition-base);
+}
+.credit-badge:hover {
+  background: #fde68a;
+}
+
 .main-content {
-  background: #f8fafc;
-  overflow: hidden;
+  background: var(--page-bg);
+  overflow-y: auto;
   padding: 0;
   height: 100%;
 }
