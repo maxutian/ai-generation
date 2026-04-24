@@ -166,6 +166,16 @@
 
             <template v-if="preflightForm.outputType === 'image'">
               <div class="workflow-dialog-field workflow-dialog-field--full">
+                <label>是否支持生成结果图</label>
+                <el-switch
+                  v-model="preflightForm.supportsGeneration"
+                  inline-prompt
+                  active-text="支持"
+                  inactive-text="关闭"
+                />
+              </div>
+
+              <div class="workflow-dialog-field workflow-dialog-field--full">
                 <label>是否支持直接上传输出图</label>
                 <el-switch
                   v-model="preflightForm.allowManualUpload"
@@ -380,6 +390,7 @@ interface PreflightDialogState {
   prompt: string
   fields: PreflightFieldDraft[]
   outputType: PreflightOutputType
+  supportsGeneration: boolean
   allowManualUpload: boolean
   aspectRatio: string
   resolution: string
@@ -758,6 +769,7 @@ function buildPreflightOutputDefinition(): ModuleOutputDefinition {
     return {
       valueType: 'text',
       selectionMode: 'none',
+      supportsGeneration: false,
       allowManualUpload: false,
       exposeOutputs: ['text'],
     }
@@ -767,6 +779,7 @@ function buildPreflightOutputDefinition(): ModuleOutputDefinition {
   return {
     valueType: 'image_list',
     selectionMode: isSingle ? 'single' : 'multi',
+    supportsGeneration: preflightForm.supportsGeneration,
     allowManualUpload: preflightForm.allowManualUpload,
     exposeOutputs: isSingle
       ? ['selected', 'selected_list', 'all_results']
@@ -916,6 +929,7 @@ function createEmptyPreflightDialogState(): PreflightDialogState {
     prompt: '',
     fields: [],
     outputType: 'image',
+    supportsGeneration: true,
     allowManualUpload: true,
     aspectRatio: '1:1',
     resolution: '1K',
@@ -945,6 +959,7 @@ function applyPreflightDialogState(nextState: PreflightDialogState) {
   preflightForm.prompt = nextState.prompt
   preflightForm.fields = nextState.fields.map(field => ({ ...field }))
   preflightForm.outputType = nextState.outputType
+  preflightForm.supportsGeneration = nextState.supportsGeneration
   preflightForm.allowManualUpload = nextState.allowManualUpload
   preflightForm.aspectRatio = nextState.aspectRatio
   preflightForm.resolution = nextState.resolution
@@ -975,6 +990,7 @@ function createPreflightDialogStateFromModule(module: PreflightModuleDefinition)
         type: resolvePreflightFieldType(field),
       })),
     outputType: module.output.valueType === 'text' ? 'text' : 'image',
+    supportsGeneration: module.output.supportsGeneration !== false,
     allowManualUpload: Boolean(module.output.allowManualUpload),
     aspectRatio: module.generate?.aspectRatio || '1:1',
     resolution: module.generate?.resolution || '1K',

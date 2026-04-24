@@ -92,6 +92,7 @@
             <PreflightWorkbench
               :modules="workflowForm.modules"
               :readonly="true"
+              @runtime-state-change="handlePreflightRuntimeStateChange"
               @edit-module="handleEditModule"
               @delete-module="handleDeleteModule"
             />
@@ -114,6 +115,7 @@
           <div class="workflow-column-body">
             <AutomationWorkbench
               :modules="workflowForm.modules"
+              :preflight-runtime-state="preflightRuntimeState"
               :readonly="true"
               @edit-module="handleEditModule"
               @delete-module="handleDeleteModule"
@@ -151,6 +153,7 @@ import type {
   WorkflowDefinition,
   WorkflowModuleDefinition,
   WorkflowModuleType,
+  WorkflowPreflightRuntimeState,
 } from './types/workflow'
 import {
   AI_TEMPLATE_TYPE,
@@ -177,6 +180,7 @@ const currentTemplateId = ref<number | null>(null)
 const addModuleDialogVisible = ref(false)
 const activeModuleType = ref<WorkflowModuleType>('preflight')
 const editingModule = ref<WorkflowModuleDefinition | null>(null)
+const preflightRuntimeState = ref<WorkflowPreflightRuntimeState>({})
 
 const workflowForm = reactive<WorkflowDefinition>(buildEmptyWorkflowDefinition())
 
@@ -226,6 +230,10 @@ const handleDeleteModule = (module: WorkflowModuleDefinition) => {
   }
 
   ElMessage.success(module.type === 'automation' ? '自动化模块已删除' : '前置模块已删除')
+}
+
+const handlePreflightRuntimeStateChange = (state: WorkflowPreflightRuntimeState) => {
+  preflightRuntimeState.value = state
 }
 
 const handleGoMarketplace = () => {
@@ -329,6 +337,7 @@ function applyTemplateRecord(template: AiTemplateRecord, options: { syncRoute?: 
 
 function applyWorkflowDefinition(workflow: WorkflowDefinition) {
   const nextWorkflow = cloneWorkflowDefinition(workflow)
+  preflightRuntimeState.value = {}
 
   workflowForm.id = normalizeWorkflowId(nextWorkflow.id)
   workflowForm.version = 1

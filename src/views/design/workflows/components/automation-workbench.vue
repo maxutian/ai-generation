@@ -9,8 +9,8 @@
             class="auto-shot-option workflow-automation-option"
             :class="{
               'workflow-automation-option--active': activeModuleId === module.id,
-              'auto-shot-option--ready': !hasInvalidDependencies(module),
-              'workflow-automation-option--invalid': hasInvalidDependencies(module),
+              'auto-shot-option--ready': isDependencyReady(module),
+              'workflow-automation-option--invalid': hasDeletedDependencies(module),
             }"
             role="button"
             tabindex="0"
@@ -57,17 +57,13 @@
               </span>
             </div>
 
-            <div class="auto-shot-option-summary">
-              {{ getModuleSummary(module) }}
-            </div>
-
             <div class="auto-shot-option-meta">
               <span>依赖：{{ getDependencyText(module) }}</span>
               <span
                 class="auto-shot-option-status"
                 :class="{
-                  'auto-shot-option-status--ready': !hasInvalidDependencies(module),
-                  'workflow-automation-option-status--invalid': hasInvalidDependencies(module),
+                  'auto-shot-option-status--ready': isDependencyReady(module),
+                  'workflow-automation-option-status--invalid': !isDependencyReady(module),
                 }"
               >
                 {{ getDependencyStatus(module) }}
@@ -86,7 +82,7 @@
           <el-button
             type="primary"
             class="auto-shot-generate-btn"
-            :disabled="readonly || hasInvalidAutomationModules"
+            :disabled="readonly || hasBlockedAutomationModules"
             @click="handleGenerateAll"
           >
             {{ generateButtonText }}
@@ -101,7 +97,7 @@
           class="auto-shot-card"
           :class="{
             'workflow-automation-card--active': activeModuleId === module.id,
-            'workflow-automation-card--invalid': hasInvalidDependencies(module),
+            'workflow-automation-card--invalid': hasDeletedDependencies(module),
           }"
         >
           <div class="auto-shot-card-head">
@@ -121,7 +117,7 @@
 
           <div
             class="auto-shot-card-empty"
-            :class="{ 'workflow-automation-card-empty--invalid': hasInvalidDependencies(module) }"
+            :class="{ 'workflow-automation-card-empty--invalid': hasDeletedDependencies(module) }"
           >
             <div class="auto-shot-card-empty-title">
               {{ getEmptyTitle(module) }}
@@ -154,19 +150,18 @@ import type {
   AutomationModuleDefinition,
   BindingDefinition,
   PreflightModuleDefinition,
+  WorkflowPreflightRuntimeState,
   WorkflowModuleDefinition,
 } from '../types/workflow'
-import {
-  buildMentionItemsFromBindings,
-  renderBindingTemplateAsPlainText,
-} from './workflow-rich-text-utils'
 
 defineOptions({ name: 'WorkflowAutomationWorkbench' })
 
 const props = withDefaults(defineProps<{
   modules: WorkflowModuleDefinition[]
+  preflightRuntimeState?: WorkflowPreflightRuntimeState
   readonly?: boolean
 }>(), {
+  preflightRuntimeState: () => ({}),
   readonly: true,
 })
 
@@ -197,10 +192,18 @@ const activeModule = computed(() =>
 )
 
 const invalidAutomationModules = computed(() =>
-  automationModules.value.filter(module => hasInvalidDependencies(module)),
+  automationModules.value.filter(module => hasDeletedDependencies(module)),
 )
 
-const hasInvalidAutomationModules = computed(() => invalidAutomationModules.value.length > 0)
+const pendingAutomationModules = computed(() =>
+  automationModules.value.filter(module =>
+    !hasDeletedDependencies(module) && !isDependencyReady(module),
+  ),
+)
+
+const hasBlockedAutomationModules = computed(() =>
+  invalidAutomationModules.value.length > 0 || pendingAutomationModules.value.length > 0,
+)
 
 const totalGenerateCount = computed(() =>
   automationModules.value.reduce((sum, module) => sum + resolveGenerateCount(module), 0),
@@ -210,7 +213,11 @@ const actionNote = computed(() => {
   if (!automationModules.value.length) return ''
 
   if (invalidAutomationModules.value.length) {
-    return `${invalidAutomationModules.value.map(module => module.title).join('、')} 的依赖已失效，请先修复前置模块后再保存。`
+    return `${invalidAutomationModules.value.map(module => module.title).join('、')} 的依赖已失效，请先修复前置模块。`
+  }
+
+  if (pendingAutomationModules.value.length) {
+    return `${pendingAutomationModules.value.map(module => module.title).join('、')} 还在等待前置图，请先补齐依赖素材后再生成。`
   }
 
   if (!activeModule.value) {
@@ -280,46 +287,26 @@ function getOptionBadges(module: AutomationModuleDefinition) {
   return badges
 }
 
-function getModuleSummary(module: AutomationModuleDefinition) {
-  const summary = String(module.ui?.summary || '').trim()
-  if (summary) return summary
-
-  return buildPromptPreview(
-    renderBindingTemplateAsPlainText(
-      module.prompt?.template || '',
-      buildMentionItemsFromBindings(module.bindings, props.modules),
-    ),
-    42,
-    '运行时会根据当前 Prompt 批量生成结果图。',
-  )
+function getSourceModule(binding: BindingDefinition) {
+  return preflightModules.value.find(item => item.id === binding.sourceModuleId) || null
 }
 
-function buildPromptPreview(template: string, maxLength: number, fallback: string) {
-  const normalized = String(template || '')
-    .replace(/\s+/g, ' ')
-    .trim()
+function getBindingLabel(binding: BindingDefinition) {
+  const sourceModule = getSourceModule(binding)
+  if (sourceModule) {
+    return sourceModule.title
+  }
 
-  if (!normalized) return fallback
-  if (normalized.length <= maxLength) return normalized
-  return `${normalized.slice(0, maxLength)}...`
+  return `${binding.label || binding.key}（已删除）`
 }
 
 function getDependencyLabels(module: AutomationModuleDefinition) {
-  return module.bindings.map(binding => {
-    const sourceModule = preflightModules.value.find(item => item.id === binding.sourceModuleId)
-    if (sourceModule) {
-      return sourceModule.title
-    }
-
-    return `${binding.label || binding.key}（已删除）`
-  })
+  return module.bindings.map(getBindingLabel)
 }
 
 function getMissingDependencyLabels(module: AutomationModuleDefinition) {
   const labels = module.bindings.flatMap(binding =>
-    props.modules.some(item => item.id === binding.sourceModuleId)
-      ? []
-      : [`${binding.label || binding.key}（已删除）`],
+    getBindingResolvedCount(binding) > 0 ? [] : [getBindingLabel(binding)],
   )
 
   return Array.from(new Set(labels))
@@ -331,37 +318,39 @@ function getDependencyText(module: AutomationModuleDefinition) {
 }
 
 function getDependencyStatus(module: AutomationModuleDefinition) {
-  if (hasInvalidDependencies(module)) {
+  if (hasDeletedDependencies(module) || !isDependencyReady(module)) {
     return `缺少：${getMissingDependencyLabels(module).join('、')}`
   }
 
   if (!module.bindings.length) {
-    return '无需等待前置结果'
+    return '无需前置图'
   }
 
-  return `已配置 ${module.bindings.length} 个前置依赖`
+  return '前置图已就绪'
 }
 
 function getStatusText(module: AutomationModuleDefinition) {
-  if (hasInvalidDependencies(module)) return '依赖已失效'
+  if (hasDeletedDependencies(module)) return '依赖已失效'
+  if (!isDependencyReady(module)) return '等待前置图'
   if (!module.bindings.length) return '可直接生成'
   return '等待生成'
 }
 
 function getStatusType(module: AutomationModuleDefinition) {
-  if (hasInvalidDependencies(module)) return 'danger'
+  if (hasDeletedDependencies(module)) return 'danger'
+  if (!isDependencyReady(module)) return 'warning'
   if (!module.bindings.length) return 'success'
   return 'warning'
 }
 
 function getEmptyTitle(module: AutomationModuleDefinition) {
-  if (hasInvalidDependencies(module)) return '素材未就绪'
+  if (hasDeletedDependencies(module) || !isDependencyReady(module)) return '素材未就绪'
   if (!module.bindings.length) return '等待生成'
   return '等待生成'
 }
 
 function getEmptyDescription(module: AutomationModuleDefinition) {
-  if (hasInvalidDependencies(module)) {
+  if (hasDeletedDependencies(module) || !isDependencyReady(module)) {
     return `缺少依赖：${getMissingDependencyLabels(module).join('、')}`
   }
 
@@ -398,12 +387,40 @@ async function handleDeleteModule(module: AutomationModuleDefinition) {
   emit('delete-module', module)
 }
 
-function hasInvalidDependencies(module: AutomationModuleDefinition) {
+function hasDeletedDependencies(module: AutomationModuleDefinition) {
   if (!module.bindings.length) return false
 
   return module.bindings.some((binding: BindingDefinition) =>
     !props.modules.some(item => item.id === binding.sourceModuleId),
   )
+}
+
+function getBindingResolvedCount(binding: BindingDefinition) {
+  const sourceModule = getSourceModule(binding)
+  if (!sourceModule) return 0
+
+  const runtimeSummary = props.preflightRuntimeState[sourceModule.id]
+  if (!runtimeSummary) return 0
+
+  if (binding.sourceOutputKey === 'text') {
+    return runtimeSummary.textOutputCount
+  }
+
+  if (binding.sourceOutputKey === 'selected') {
+    return runtimeSummary.selectedOutputCount > 0 ? 1 : 0
+  }
+
+  if (binding.sourceOutputKey === 'selected_list') {
+    return runtimeSummary.selectedOutputCount
+  }
+
+  return runtimeSummary.outputCount
+}
+
+function isDependencyReady(module: AutomationModuleDefinition) {
+  if (!module.bindings.length) return true
+
+  return module.bindings.every(binding => getBindingResolvedCount(binding) > 0)
 }
 </script>
 

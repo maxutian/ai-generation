@@ -35,7 +35,11 @@
         </div>
 
         <div class="workflow-runtime-column-body">
-          <PreflightWorkbench :modules="workflow.modules" :readonly="false" />
+          <PreflightWorkbench
+            :modules="workflow.modules"
+            :readonly="false"
+            @runtime-state-change="handlePreflightRuntimeStateChange"
+          />
         </div>
       </el-card>
 
@@ -47,7 +51,11 @@
         </div>
 
         <div class="workflow-runtime-column-body">
-          <AutomationWorkbench :modules="workflow.modules" :readonly="false" />
+          <AutomationWorkbench
+            :modules="workflow.modules"
+            :preflight-runtime-state="preflightRuntimeState"
+            :readonly="false"
+          />
         </div>
       </el-card>
 
@@ -101,6 +109,7 @@ import type {
   PreflightModuleDefinition,
   WorkflowDefinition,
   WorkflowModuleDefinition,
+  WorkflowPreflightRuntimeState,
 } from './types/workflow'
 import {
   buildEmptyWorkflowDefinition,
@@ -116,6 +125,7 @@ const router = useRouter()
 const loading = ref(false)
 const workflow = ref<WorkflowDefinition>(buildEmptyWorkflowDefinition())
 const currentTemplateId = ref<number | null>(null)
+const preflightRuntimeState = ref<WorkflowPreflightRuntimeState>({})
 
 const preflightModules = computed(() =>
   workflow.value.modules.filter(isPreflightModule).filter(module => module.enabled !== false),
@@ -141,8 +151,13 @@ function isAutomationModule(module: WorkflowModuleDefinition): module is Automat
   return module.type === 'automation'
 }
 
+function handlePreflightRuntimeStateChange(state: WorkflowPreflightRuntimeState) {
+  preflightRuntimeState.value = state
+}
+
 async function loadTemplate(templateId: number) {
   loading.value = true
+  preflightRuntimeState.value = {}
   try {
     const response = await getAiTemplate(templateId)
     const template = normalizeAiTemplateRecord(response?.data)

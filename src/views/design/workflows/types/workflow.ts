@@ -117,6 +117,8 @@ export interface GenerateDefinition {
 export interface ModuleOutputDefinition {
   valueType: WorkflowValueType
   selectionMode: ResultSelectionMode
+  /** Whether the module should expose the generate-results action in the workbench UI. */
+  supportsGeneration: boolean
   /** Whether the user can bypass generation and upload result images manually. */
   allowManualUpload: boolean
   /** Which outputs this module exposes to downstream bindings. */
@@ -189,6 +191,17 @@ export interface AutomationModuleDefinition extends WorkflowModuleBase {
   generate: AutomationGenerateDefinition
   result: AutomationResultDefinition
 }
+
+/**
+ * Minimal runtime summary exposed by the preflight column for downstream dependency checks.
+ */
+export interface PreflightModuleRuntimeSummary {
+  outputCount: number
+  selectedOutputCount: number
+  textOutputCount: number
+}
+
+export type WorkflowPreflightRuntimeState = Record<string, PreflightModuleRuntimeSummary>
 
 /**
  * Union of all configurable modules.

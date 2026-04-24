@@ -155,6 +155,11 @@ interface PreflightModuleDefinition {
 - 背景词提取
 - 平铺图 / 3D 图 / 盒装图等中间结果生成
 
+补充规则：
+
+- `output.supportsGeneration` 用来控制前置模块是否展示 `生成X张图片` 按钮，默认应为 `true`
+- 当输出类型为文字时，该值固定视为 `false`
+
 ### 4.5 AutomationModuleDefinition
 
 ```ts

@@ -351,6 +351,7 @@ import type {
   BindingDefinition,
   ModuleFormDefinition,
   PreflightModuleDefinition,
+  WorkflowPreflightRuntimeState,
   WorkflowModuleDefinition,
 } from '../types/workflow'
 import {
@@ -384,6 +385,7 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   (event: 'edit-module', module: PreflightModuleDefinition): void
   (event: 'delete-module', module: PreflightModuleDefinition): void
+  (event: 'runtime-state-change', state: WorkflowPreflightRuntimeState): void
 }>()
 
 const activeModuleId = ref('')
@@ -417,7 +419,11 @@ const activeInputFields = computed(() =>
 )
 
 const showActiveGenerateAction = computed(() =>
-  Boolean(activeModule.value && activeModule.value.output.valueType !== 'text'),
+  Boolean(
+    activeModule.value
+    && activeModule.value.output.valueType !== 'text'
+    && activeModule.value.output.supportsGeneration !== false,
+  ),
 )
 
 const activeGenerateButtonText = computed(() => {
@@ -431,6 +437,23 @@ const activeModuleDependencyLabels = computed(() =>
 
 const activeModuleMentionItems = computed(() =>
   activeModule.value ? buildMentionItemsFromBindings(activeModule.value.bindings, props.modules) : [],
+)
+
+const preflightRuntimeState = computed<WorkflowPreflightRuntimeState>(() =>
+  preflightModules.value.reduce<WorkflowPreflightRuntimeState>((acc, module) => {
+    const state = moduleStates[module.id]
+    const outputCount = state?.outputImages.length || 0
+    const selectedOutputCount = state?.selectedOutputImageIds.length || 0
+    const textOutputCount = module.output.valueType === 'text' && getModuleTextOutput(module).trim() ? 1 : 0
+
+    acc[module.id] = {
+      outputCount,
+      selectedOutputCount,
+      textOutputCount,
+    }
+
+    return acc
+  }, {}),
 )
 
 const canActiveModuleGenerate = computed(() =>
@@ -456,6 +479,14 @@ watch(
     }
   },
   { immediate: true, deep: true },
+)
+
+watch(
+  preflightRuntimeState,
+  state => {
+    emit('runtime-state-change', state)
+  },
+  { immediate: true },
 )
 
 onBeforeUnmount(() => {
@@ -844,7 +875,7 @@ function removeOutputImage(module: PreflightModuleDefinition, imageId: string) {
 }
 
 function handleGenerateModule(module: PreflightModuleDefinition) {
-  if (props.readonly) return
+  if (props.readonly || module.output.supportsGeneration === false) return
 
   if (!hasSatisfiedDependencies(module)) {
     ElMessage.warning('请先补齐当前模块依赖项')
