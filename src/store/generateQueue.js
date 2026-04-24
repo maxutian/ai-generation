@@ -43,6 +43,7 @@ export const useGenerateQueueStore = defineStore('generateQueue', () => {
       startedCount: 0,   // 已发出请求数
       doneCount:    0,   // 已完成（含失败）数
       successCount: 0,   // 成功数
+      lastError:    '',
       createdAt:    new Date(),
       // OSS 路径、回调、AbortController 不能被 Vue 响应式代理
       ossRefPaths:     markRaw(params.ossRefPaths || []),
@@ -118,10 +119,14 @@ export const useGenerateQueueStore = defineStore('generateQueue', () => {
         signal:      controller.signal,
       })
       task.successCount++
+      task.lastError = ''
       task._onOneFinished?.(result, task.successCount - 1)
     } catch (err) {
       // AbortError 是主动中止（页面卸载），不计为失败，静默处理
-      if (err.name !== 'AbortError') lastErr = err
+      if (err.name !== 'AbortError') {
+        lastErr = err
+        task.lastError = err?.message || '生成失败，请稍后重试'
+      }
     } finally {
       const idx = task._controllers.indexOf(controller)
       if (idx !== -1) task._controllers.splice(idx, 1)
