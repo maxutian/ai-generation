@@ -1,26 +1,27 @@
 <template>
   <div class="workflow-marketplace-page">
-    <div class="workflow-marketplace-head">
+    <el-card class="workflow-marketplace-head" shadow="never">
       <div class="workflow-marketplace-title">
         <h2>模板广场</h2>
         <p>统一查看、编辑、删除和使用已保存的 workflow 模板。</p>
       </div>
 
+      
+    </el-card>
+
+    <el-card shadow="never" class="workflow-marketplace-card">
       <div class="workflow-marketplace-actions">
-        <el-input
+        <!-- <el-input
           v-model="keyword"
           clearable
           class="workflow-marketplace-search"
           placeholder="搜索模板名或描述"
-        />
+        /> -->
         <el-button plain @click="fetchTemplates">刷新</el-button>
         <el-button type="primary" @click="handleCreateTemplate">
           新建模板
         </el-button>
       </div>
-    </div>
-
-    <el-card shadow="never" class="workflow-marketplace-card">
       <el-table
         v-loading="loading"
         :data="tableData"
@@ -70,7 +71,7 @@
   </div>
 </template>
 
-<script setup lang="ts">
+<script setup>
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -81,24 +82,16 @@ import {
   formatTemplateTime,
   normalizeAiTemplateListResponse,
   normalizeWorkflowDefinition,
-  type AiTemplateRecord,
 } from './workflow-template-utils'
 
 defineOptions({ name: 'WorkflowMarketplacePage' })
 
-interface WorkflowTemplateTableRow extends AiTemplateRecord {
-  displayName: string
-  displayDescription: string
-  createdAtText: string
-  updatedAtText: string
-}
-
 const router = useRouter()
 const loading = ref(false)
 const keyword = ref('')
-const templates = ref<AiTemplateRecord[]>([])
+const templates = ref([])
 
-const tableData = computed<WorkflowTemplateTableRow[]>(() => {
+const tableData = computed(() => {
   const normalizedKeyword = keyword.value.trim().toLowerCase()
 
   return templates.value
@@ -149,7 +142,7 @@ function handleCreateTemplate() {
   })
 }
 
-function handleEditTemplate(template: WorkflowTemplateTableRow) {
+function handleEditTemplate(template) {
   if (!template.id) {
     ElMessage.warning('当前模板缺少可编辑的 id')
     return
@@ -163,16 +156,21 @@ function handleEditTemplate(template: WorkflowTemplateTableRow) {
   })
 }
 
-function handleUseTemplate(template: WorkflowTemplateTableRow) {
+function handleUseTemplate(template) {
   if (!template.id) {
     ElMessage.warning('当前模板缺少可用的 id')
     return
   }
 
-  router.push(`/design/workflows/runtime/${template.id}`)
+  router.push({
+    path: '/design/workflows/runtime',
+    query: {
+      id: String(template.id),
+    },
+  })
 }
 
-async function handleDeleteTemplate(template: WorkflowTemplateTableRow) {
+async function handleDeleteTemplate(template) {
   if (!template.id) {
     ElMessage.warning('当前模板缺少可删除的 id')
     return
@@ -236,7 +234,9 @@ onMounted(fetchTemplates)
 .workflow-marketplace-actions {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 12px;
+  margin-bottom: 16px;
 }
 
 .workflow-marketplace-search {

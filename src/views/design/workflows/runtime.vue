@@ -117,7 +117,7 @@
   </div>
 </template>
 
-<script setup lang="ts">
+<script setup>
 import JSZip from 'jszip'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -129,14 +129,6 @@ import { useAuthStore } from '@/store/auth'
 import FinalImageConfirmation from './components/final-image-confirmation.vue'
 import AutomationWorkbench from './components/automation-workbench.vue'
 import PreflightWorkbench from './components/preflight-workbench.vue'
-import type {
-  AutomationModuleDefinition,
-  PreflightModuleDefinition,
-  WorkflowConfirmationMaterial,
-  WorkflowDefinition,
-  WorkflowModuleDefinition,
-  WorkflowPreflightRuntimeState,
-} from './types/workflow'
 import {
   buildWorkflowConfirmationMaterial,
   normalizeWorkflowConfirmationMaterial,
@@ -155,15 +147,15 @@ const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
 const loading = ref(false)
-const workflow = ref<WorkflowDefinition>(buildEmptyWorkflowDefinition())
-const currentTemplateId = ref<number | null>(null)
+const workflow = ref(buildEmptyWorkflowDefinition())
+const currentTemplateId = ref(null)
 const selectedRuntimeModel = ref('poloai:gemini-3.1-flash-image-preview')
-const preflightRuntimeState = ref<WorkflowPreflightRuntimeState>({})
-const selectedAutomationImageIds = ref<string[]>([])
-const detailMaterialList = ref<WorkflowConfirmationMaterial[]>([])
+const preflightRuntimeState = ref({})
+const selectedAutomationImageIds = ref([])
+const detailMaterialList = ref([])
 const isDownloadingFinalImages = ref(false)
 const previewVisible = ref(false)
-const previewUrlList = ref<string[]>([])
+const previewUrlList = ref([])
 const previewIndex = ref(0)
 
 const preflightModules = computed(() =>
@@ -206,24 +198,24 @@ const confirmationEmptyText = computed(() => {
   return '前置模块与自动化模块加入的结果会汇总到这里，可继续预览、移除和打包下载。'
 })
 
-function isPreflightModule(module: WorkflowModuleDefinition): module is PreflightModuleDefinition {
+function isPreflightModule(module) {
   return module.type === 'preflight'
 }
 
-function isAutomationModule(module: WorkflowModuleDefinition): module is AutomationModuleDefinition {
+function isAutomationModule(module) {
   return module.type === 'automation'
 }
 
-function handlePreflightRuntimeStateChange(state: WorkflowPreflightRuntimeState) {
+function handlePreflightRuntimeStateChange(state) {
   preflightRuntimeState.value = state
   syncPreflightConfirmationMaterials(state)
 }
 
-function normalizeConfirmationMaterialList(list: unknown) {
+function normalizeConfirmationMaterialList(list) {
   if (!Array.isArray(list)) return []
 
-  return list.reduce<WorkflowConfirmationMaterial[]>((acc, item) => {
-    const normalized = normalizeWorkflowConfirmationMaterial(item as Partial<WorkflowConfirmationMaterial>)
+  return list.reduce((acc, item) => {
+    const normalized = normalizeWorkflowConfirmationMaterial(item)
     if (normalized) {
       acc.push(normalized)
     }
@@ -231,10 +223,10 @@ function normalizeConfirmationMaterialList(list: unknown) {
   }, [])
 }
 
-function dedupeConfirmationMaterials(list: WorkflowConfirmationMaterial[] = []) {
-  const seen = new Set<string>()
+function dedupeConfirmationMaterials(list = []) {
+  const seen = new Set()
 
-  return normalizeConfirmationMaterialList(list).reduce<WorkflowConfirmationMaterial[]>((acc, item) => {
+  return normalizeConfirmationMaterialList(list).reduce((acc, item) => {
     if (!item.detailKey || seen.has(item.detailKey)) return acc
     seen.add(item.detailKey)
     acc.push(item)
@@ -242,7 +234,7 @@ function dedupeConfirmationMaterials(list: WorkflowConfirmationMaterial[] = []) 
   }, [])
 }
 
-function handleAutomationSelectionChange(nextSelectedList: WorkflowConfirmationMaterial[]) {
+function handleAutomationSelectionChange(nextSelectedList) {
   const normalizedSelectedList = dedupeConfirmationMaterials(nextSelectedList)
   const selectedKeySet = new Set(normalizedSelectedList.map(item => item.detailKey))
   const retainedItems = detailMaterialList.value.filter(item => selectedKeySet.has(item.detailKey))
@@ -258,13 +250,13 @@ function handleAutomationSelectionChange(nextSelectedList: WorkflowConfirmationM
   ])
 }
 
-function isPreflightConfirmationSource(sourceKey: unknown) {
+function isPreflightConfirmationSource(sourceKey) {
   return String(sourceKey || '').startsWith('workflow-preflight:')
 }
 
-function buildAvailablePreflightConfirmationMaterials(state: WorkflowPreflightRuntimeState) {
+function buildAvailablePreflightConfirmationMaterials(state) {
   return preflightModules.value.flatMap(module =>
-    normalizeWorkflowImageAssetList(state[module.id]?.outputImages).reduce<WorkflowConfirmationMaterial[]>((acc, image, index) => {
+    normalizeWorkflowImageAssetList(state[module.id]?.outputImages).reduce((acc, image, index) => {
       const material = buildWorkflowConfirmationMaterial(image, {
         sourceKey: `workflow-preflight:${module.id}`,
         sourceTitle: module.title,
@@ -280,7 +272,7 @@ function buildAvailablePreflightConfirmationMaterials(state: WorkflowPreflightRu
   )
 }
 
-function syncPreflightConfirmationMaterials(state: WorkflowPreflightRuntimeState) {
+function syncPreflightConfirmationMaterials(state) {
   const availableMaterialMap = new Map(
     buildAvailablePreflightConfirmationMaterials(state).map(item => [item.detailKey, item]),
   )
@@ -297,7 +289,7 @@ function syncPreflightConfirmationMaterials(state: WorkflowPreflightRuntimeState
   )
 }
 
-function handlePreflightConfirmationAdd(nextSelectedList: WorkflowConfirmationMaterial[]) {
+function handlePreflightConfirmationAdd(nextSelectedList) {
   const normalizedSelectedList = dedupeConfirmationMaterials(nextSelectedList)
   detailMaterialList.value = dedupeConfirmationMaterials([
     ...detailMaterialList.value,
@@ -305,22 +297,19 @@ function handlePreflightConfirmationAdd(nextSelectedList: WorkflowConfirmationMa
   ])
 }
 
-function removeDetailMaterial(detailKey: string) {
+function removeDetailMaterial(detailKey) {
   detailMaterialList.value = detailMaterialList.value.filter(item => item.detailKey !== detailKey)
 }
 
-function normalizePreviewList(listRef: WorkflowConfirmationMaterial[] = []) {
+function normalizePreviewList(listRef = []) {
   return Array.isArray(listRef) ? listRef.filter(item => item?.url) : []
 }
 
-function getPreviewIdentity(item: Partial<WorkflowConfirmationMaterial> | null | undefined) {
+function getPreviewIdentity(item) {
   return item?.detailKey || item?.id || item?.url || ''
 }
 
-function openPreview(
-  material: Partial<WorkflowConfirmationMaterial> | null | undefined,
-  listRef: WorkflowConfirmationMaterial[] = [],
-) {
+function openPreview(material, listRef = []) {
   const list = normalizePreviewList(listRef)
   if (!material?.url || !list.length) return
 
@@ -332,10 +321,7 @@ function openPreview(
   previewVisible.value = true
 }
 
-function handleFinalImagePreview(payload: {
-  material?: WorkflowConfirmationMaterial | null
-  list?: WorkflowConfirmationMaterial[]
-}) {
+function handleFinalImagePreview(payload = {}) {
   const material = payload?.material || null
   const list = Array.isArray(payload?.list) ? payload.list : detailMaterialList.value
   if (!material?.url) return
@@ -343,7 +329,7 @@ function handleFinalImagePreview(payload: {
   openPreview(material, list)
 }
 
-function handleFinalImageRemove(material: WorkflowConfirmationMaterial | null | undefined) {
+function handleFinalImageRemove(material) {
   if (!material?.detailKey) return
 
   removeDetailMaterial(material.detailKey)
@@ -352,7 +338,7 @@ function handleFinalImageRemove(material: WorkflowConfirmationMaterial | null | 
   }
 }
 
-function sanitizeFileName(value: unknown, fallback = '图片') {
+function sanitizeFileName(value, fallback = '图片') {
   const sanitized = String(value || '')
     .trim()
     .replace(/[\\/:*?"<>|]/g, '-')
@@ -361,7 +347,7 @@ function sanitizeFileName(value: unknown, fallback = '图片') {
   return sanitized || fallback
 }
 
-function getImageExtension(image: Partial<WorkflowConfirmationMaterial>, blob: Blob) {
+function getImageExtension(image, blob) {
   const mimeExt = blob?.type?.split('/')[1] || image?.mimeType?.split('/')[1]
   if (mimeExt) {
     return mimeExt === 'jpeg' ? 'jpg' : mimeExt
@@ -380,7 +366,7 @@ function getImageExtension(image: Partial<WorkflowConfirmationMaterial>, blob: B
   return 'png'
 }
 
-function getConfirmationSourceGroup(item: Partial<WorkflowConfirmationMaterial>) {
+function getConfirmationSourceGroup(item) {
   if (String(item?.sourceKey || '').startsWith('workflow-preflight:')) {
     return '前置模块'
   }
@@ -390,7 +376,7 @@ function getConfirmationSourceGroup(item: Partial<WorkflowConfirmationMaterial>)
     : '确认图片'
 }
 
-function buildFinalImageZipEntryName(item: WorkflowConfirmationMaterial, index: number) {
+function buildFinalImageZipEntryName(item, index) {
   const order = String(index + 1).padStart(2, '0')
   const sourceGroup = sanitizeFileName(getConfirmationSourceGroup(item), '确认图片')
   const sourceModule = sanitizeFileName(item.sourceTitle || '自动化结果', '自动化结果')
@@ -401,7 +387,7 @@ function buildFinalImageZipEntryName(item: WorkflowConfirmationMaterial, index: 
   return `${order}-${sourceGroup}-${sourceModule}-${variantPart}`
 }
 
-function triggerBlobDownload(blob: Blob, fileName: string) {
+function triggerBlobDownload(blob, fileName) {
   const objectUrl = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = objectUrl
@@ -464,7 +450,7 @@ async function downloadFinalImagesZip() {
   }
 }
 
-async function loadTemplate(templateId: number) {
+async function loadTemplate(templateId) {
   loading.value = true
   preflightRuntimeState.value = {}
   selectedAutomationImageIds.value = []
@@ -507,10 +493,14 @@ function handleEditTemplate() {
 }
 
 watch(
-  () => route.params.id,
+  () => route.query.id,
   async routeTemplateId => {
     const templateId = normalizeTemplateId(routeTemplateId)
-    if (!templateId) return
+    if (!templateId) {
+      currentTemplateId.value = null
+      workflow.value = buildEmptyWorkflowDefinition()
+      return
+    }
 
     currentTemplateId.value = templateId
     await loadTemplate(templateId)

@@ -135,11 +135,10 @@
   </div>
 </template>
 
-<script setup lang="ts">
+<script setup>
 import { onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import type { FormInstance, FormRules } from 'element-plus'
 import {
   Download,
   Plus,
@@ -149,12 +148,6 @@ import { createAiTemplate, getAiTemplate, updateAiTemplate } from '@/api/aiTempl
 import AddModuleDialog from './components/add-module-dialog.vue'
 import AutomationWorkbench from './components/automation-workbench.vue'
 import PreflightWorkbench from './components/preflight-workbench.vue'
-import type {
-  WorkflowDefinition,
-  WorkflowModuleDefinition,
-  WorkflowModuleType,
-  WorkflowPreflightRuntimeState,
-} from './types/workflow'
 import {
   AI_TEMPLATE_TYPE,
   buildEmptyWorkflowDefinition,
@@ -164,38 +157,37 @@ import {
   normalizeTemplateId,
   normalizeWorkflowDefinition,
   normalizeWorkflowId,
-  type AiTemplateRecord,
 } from './workflow-template-utils'
 
-defineOptions({ name: 'WorkflowEditor' })
+defineOptions({ name: 'WorkflowEditorPage' })
 
 const route = useRoute()
 const router = useRouter()
 
-const workflowFormRef = ref<FormInstance>()
-const importInputRef = ref<HTMLInputElement | null>(null)
+const workflowFormRef = ref()
+const importInputRef = ref(null)
 const isSaving = ref(false)
 const isLoadingTemplate = ref(false)
-const currentTemplateId = ref<number | null>(null)
+const currentTemplateId = ref(null)
 const addModuleDialogVisible = ref(false)
-const activeModuleType = ref<WorkflowModuleType>('preflight')
-const editingModule = ref<WorkflowModuleDefinition | null>(null)
-const preflightRuntimeState = ref<WorkflowPreflightRuntimeState>({})
+const activeModuleType = ref('preflight')
+const editingModule = ref(null)
+const preflightRuntimeState = ref({})
 
-const workflowForm = reactive<WorkflowDefinition>(buildEmptyWorkflowDefinition())
+const workflowForm = reactive(buildEmptyWorkflowDefinition())
 
-const workflowFormRules: FormRules<WorkflowDefinition> = {
+const workflowFormRules = {
   title: [{ required: true, message: '请输入模板标题', trigger: 'blur' }],
 }
 
-const handleAddModule = (column: WorkflowModuleType) => {
+const handleAddModule = column => {
   editingModule.value = null
 
   activeModuleType.value = column
   addModuleDialogVisible.value = true
 }
 
-const handleModuleSubmit = (module: WorkflowModuleDefinition) => {
+const handleModuleSubmit = module => {
   const targetIndex = workflowForm.modules.findIndex(item => item.id === module.id)
   const isEditing = targetIndex >= 0
 
@@ -212,13 +204,13 @@ const handleModuleSubmit = (module: WorkflowModuleDefinition) => {
   )
 }
 
-const handleEditModule = (module: WorkflowModuleDefinition) => {
+const handleEditModule = module => {
   activeModuleType.value = module.type
   editingModule.value = cloneWorkflowModules([module])[0] || module
   addModuleDialogVisible.value = true
 }
 
-const handleDeleteModule = (module: WorkflowModuleDefinition) => {
+const handleDeleteModule = module => {
   const targetIndex = workflowForm.modules.findIndex(item => item.id === module.id)
   if (targetIndex < 0) return
 
@@ -232,7 +224,7 @@ const handleDeleteModule = (module: WorkflowModuleDefinition) => {
   ElMessage.success(module.type === 'automation' ? '自动化模块已删除' : '前置模块已删除')
 }
 
-const handlePreflightRuntimeStateChange = (state: WorkflowPreflightRuntimeState) => {
+const handlePreflightRuntimeStateChange = state => {
   preflightRuntimeState.value = state
 }
 
@@ -242,16 +234,22 @@ const handleGoMarketplace = () => {
 
 const handlePreviewRuntime = () => {
   if (!currentTemplateId.value) return
-  router.push(`/design/workflows/runtime/${currentTemplateId.value}`)
+
+  router.push({
+    path: '/design/workflows/runtime',
+    query: {
+      id: String(currentTemplateId.value),
+    },
+  })
 }
 
 const triggerImport = () => {
   importInputRef.value?.click()
 }
 
-const handleImportChange = async (event: Event) => {
-  const target = event.target as HTMLInputElement
-  const file = target.files?.[0]
+const handleImportChange = async event => {
+  const target = event.target
+  const file = target?.files?.[0]
 
   if (!file) return
 
@@ -271,7 +269,9 @@ const handleImportChange = async (event: Event) => {
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '导入失败')
   } finally {
-    target.value = ''
+    if (target) {
+      target.value = ''
+    }
   }
 }
 
@@ -307,7 +307,7 @@ const handleSaveWorkflow = async () => {
 
   try {
     const response = isUpdate
-      ? await updateAiTemplate(currentTemplateId.value as number, payload)
+      ? await updateAiTemplate(currentTemplateId.value, payload)
       : await createAiTemplate(payload)
 
     const template = normalizeAiTemplateRecord(response?.data)
@@ -321,7 +321,7 @@ const handleSaveWorkflow = async () => {
   }
 }
 
-function applyTemplateRecord(template: AiTemplateRecord, options: { syncRoute?: boolean } = {}) {
+function applyTemplateRecord(template, options = {}) {
   const workflow = normalizeWorkflowDefinition(template.detail)
   if (!workflow) {
     throw new Error('模板 detail 不是有效的模板 JSON')
@@ -335,7 +335,7 @@ function applyTemplateRecord(template: AiTemplateRecord, options: { syncRoute?: 
   }
 }
 
-function applyWorkflowDefinition(workflow: WorkflowDefinition) {
+function applyWorkflowDefinition(workflow) {
   const nextWorkflow = cloneWorkflowDefinition(workflow)
   preflightRuntimeState.value = {}
 
@@ -346,7 +346,7 @@ function applyWorkflowDefinition(workflow: WorkflowDefinition) {
   workflowForm.modules = nextWorkflow.modules
 }
 
-function buildWorkflowDefinition(): WorkflowDefinition {
+function buildWorkflowDefinition() {
   const workflowId = normalizeWorkflowId(workflowForm.id)
   workflowForm.id = workflowId
 
@@ -358,7 +358,8 @@ function buildWorkflowDefinition(): WorkflowDefinition {
     modules: cloneWorkflowModules(workflowForm.modules),
   }
 }
-async function loadTemplateById(templateId: number) {
+
+async function loadTemplateById(templateId) {
   isLoadingTemplate.value = true
   try {
     const response = await getAiTemplate(templateId)
@@ -384,7 +385,7 @@ function resetWorkflowForm() {
   workflowFormRef.value?.clearValidate()
 }
 
-function clearTemplateMeta(options: { syncRoute?: boolean } = {}) {
+function clearTemplateMeta(options = {}) {
   currentTemplateId.value = null
 
   if (options.syncRoute) {
@@ -392,7 +393,7 @@ function clearTemplateMeta(options: { syncRoute?: boolean } = {}) {
   }
 }
 
-function syncEditorRoute(templateId: number | null) {
+function syncEditorRoute(templateId) {
   const currentRouteTemplateId = normalizeTemplateId(route.query.id)
   const hasCreateFlag = Boolean(route.query.create)
 
@@ -412,7 +413,7 @@ function buildWorkflowFileName() {
   return `${baseName}.json`
 }
 
-function sanitizeFileName(value: string, fallback: string) {
+function sanitizeFileName(value, fallback) {
   const normalized = String(value || '')
     .trim()
     .replace(/[\\/:*?"<>|]+/g, '-')
@@ -422,7 +423,7 @@ function sanitizeFileName(value: string, fallback: string) {
   return normalized || fallback
 }
 
-function triggerBlobDownload(blob: Blob, fileName: string) {
+function triggerBlobDownload(blob, fileName) {
   const objectUrl = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = objectUrl
@@ -436,7 +437,7 @@ onMounted(() => {
 })
 
 watch(
-  () => [route.query.id, route.query.create] as const,
+  () => [route.query.id, route.query.create],
   async ([routeTemplateId, createFlag]) => {
     const templateId = normalizeTemplateId(routeTemplateId)
 

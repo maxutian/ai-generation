@@ -1,22 +1,8 @@
 import { v4 as uuidv4 } from 'uuid'
 
-import type {
-  WorkflowDefinition,
-  WorkflowModuleDefinition,
-} from './types/workflow'
-
-export interface AiTemplateRecord {
-  id: number | null
-  name: string
-  type: string
-  detail: string
-  createdAt?: string
-  updatedAt?: string
-}
-
 export const AI_TEMPLATE_TYPE = 'ai_image'
 
-export function buildEmptyWorkflowDefinition(): WorkflowDefinition {
+export function buildEmptyWorkflowDefinition() {
   return {
     id: createWorkflowId(),
     version: 1,
@@ -26,25 +12,25 @@ export function buildEmptyWorkflowDefinition(): WorkflowDefinition {
   }
 }
 
-export function cloneWorkflowDefinition(workflow: WorkflowDefinition): WorkflowDefinition {
+export function cloneWorkflowDefinition(workflow) {
   return {
-    id: normalizeWorkflowId(workflow.id),
+    id: normalizeWorkflowId(workflow?.id),
     version: 1,
-    title: workflow.title,
-    description: workflow.description || '',
-    modules: cloneWorkflowModules(workflow.modules),
+    title: workflow?.title || '',
+    description: workflow?.description || '',
+    modules: cloneWorkflowModules(workflow?.modules),
   }
 }
 
-export function cloneWorkflowModules(modules: WorkflowModuleDefinition[]) {
+export function cloneWorkflowModules(modules) {
   return JSON.parse(JSON.stringify(Array.isArray(modules) ? modules : []))
 }
 
-export function normalizeWorkflowDefinition(input: unknown): WorkflowDefinition | null {
+export function normalizeWorkflowDefinition(input) {
   const payload = unwrapWorkflowPayload(input)
   if (!payload || typeof payload !== 'object') return null
 
-  const data = payload as Record<string, unknown>
+  const data = payload
   const title = typeof data.title === 'string' ? data.title.trim() : ''
 
   if (!title) return null
@@ -54,16 +40,14 @@ export function normalizeWorkflowDefinition(input: unknown): WorkflowDefinition 
     version: 1,
     title,
     description: typeof data.description === 'string' ? data.description : '',
-    modules: Array.isArray(data.modules)
-      ? cloneWorkflowModules(data.modules as WorkflowModuleDefinition[])
-      : [],
+    modules: Array.isArray(data.modules) ? cloneWorkflowModules(data.modules) : [],
   }
 }
 
-export function normalizeAiTemplateRecord(input: unknown): AiTemplateRecord | null {
+export function normalizeAiTemplateRecord(input) {
   if (!input || typeof input !== 'object') return null
 
-  const data = input as Record<string, unknown>
+  const data = input
   const detail = typeof data.detail === 'string' ? data.detail : ''
   if (!detail) return null
 
@@ -77,29 +61,29 @@ export function normalizeAiTemplateRecord(input: unknown): AiTemplateRecord | nu
   }
 }
 
-export function normalizeAiTemplateListResponse(input: unknown): AiTemplateRecord[] {
+export function normalizeAiTemplateListResponse(input) {
   const payload = unwrapListPayload(input)
   const list = Array.isArray(payload)
     ? payload
-    : Array.isArray((payload as Record<string, unknown> | null)?.list)
-      ? ((payload as Record<string, unknown>).list as unknown[])
-      : Array.isArray((payload as Record<string, unknown> | null)?.records)
-        ? ((payload as Record<string, unknown>).records as unknown[])
-        : Array.isArray((payload as Record<string, unknown> | null)?.items)
-          ? ((payload as Record<string, unknown>).items as unknown[])
+    : Array.isArray(payload?.list)
+      ? payload.list
+      : Array.isArray(payload?.records)
+        ? payload.records
+        : Array.isArray(payload?.items)
+          ? payload.items
           : []
 
   return list
     .map(item => normalizeAiTemplateRecord(item))
-    .filter((item): item is AiTemplateRecord => Boolean(item))
+    .filter(Boolean)
 }
 
-export function normalizeTemplateId(value: unknown) {
+export function normalizeTemplateId(value) {
   const numericId = Number(value)
   return Number.isFinite(numericId) && numericId > 0 ? numericId : null
 }
 
-export function normalizeWorkflowId(value: unknown) {
+export function normalizeWorkflowId(value) {
   if (typeof value === 'string' && value.trim()) {
     return value.trim()
   }
@@ -107,12 +91,12 @@ export function normalizeWorkflowId(value: unknown) {
   return createWorkflowId()
 }
 
-export function formatTemplateTime(value?: string) {
+export function formatTemplateTime(value) {
   if (!value) return ''
   return value.replace('T', ' ').slice(0, 16)
 }
 
-function unwrapWorkflowPayload(input: unknown): unknown {
+function unwrapWorkflowPayload(input) {
   if (typeof input === 'string') {
     try {
       return unwrapWorkflowPayload(JSON.parse(input))
@@ -123,7 +107,7 @@ function unwrapWorkflowPayload(input: unknown): unknown {
 
   if (!input || typeof input !== 'object') return input
 
-  const data = input as Record<string, unknown>
+  const data = input
 
   if ('detail' in data) {
     return unwrapWorkflowPayload(data.detail)
@@ -136,12 +120,12 @@ function unwrapWorkflowPayload(input: unknown): unknown {
   return data
 }
 
-function unwrapListPayload(input: unknown): unknown {
+function unwrapListPayload(input) {
   if (!input || typeof input !== 'object') {
     return input
   }
 
-  const data = input as Record<string, unknown>
+  const data = input
   if ('data' in data) {
     return unwrapListPayload(data.data)
   }

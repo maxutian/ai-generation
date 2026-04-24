@@ -4,64 +4,32 @@ import {
   normalizeWorkflowTemplateLineBreaks,
   replaceWorkflowTemplateTokens,
 } from './components/workflow-rich-text-utils'
-import type {
-  AutomationModuleDefinition,
-  BindingDefinition,
-  ModuleFormDefinition,
-  PreflightModuleRuntimeSummary,
-  WorkflowConfirmationMaterial,
-  WorkflowImageAsset,
-  WorkflowImageAssetSource,
-  WorkflowModuleDefinition,
-  WorkflowPreflightRuntimeState,
-  WorkflowPromptImageReference,
-  WorkflowPromptRenderResult,
-  WorkflowResolvedBindingValue,
-} from './types/workflow'
 
-type WorkflowPromptFieldValues = Record<string, unknown>
-
-interface RenderWorkflowPromptOptions {
-  template: string
-  bindings?: BindingDefinition[]
-  modules?: WorkflowModuleDefinition[]
-  preflightRuntimeState?: WorkflowPreflightRuntimeState
-  fields?: ModuleFormDefinition[]
-  fieldValues?: WorkflowPromptFieldValues
-}
-
-interface BuildWorkflowConfirmationMaterialOptions {
-  sourceKey?: string
-  sourceTitle?: string
-  detailKey?: string
-  variantIndex?: number | null
-}
-
-function buildRuntimeId(prefix: string) {
+function buildRuntimeId(prefix) {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
 }
 
-function resolveImageSourceType(asset: Partial<WorkflowImageAsset>) {
+function resolveImageSourceType(asset = {}) {
   if (asset.sourceType === 'local-file' || asset.sourceType === 'oss' || asset.sourceType === 'demo') {
     return asset.sourceType
   }
 
   if (asset.file instanceof File || String(asset.url || '').startsWith('blob:')) {
-    return 'local-file' satisfies WorkflowImageAssetSource
+    return 'local-file'
   }
 
   if (asset.ossPath) {
-    return 'oss' satisfies WorkflowImageAssetSource
+    return 'oss'
   }
 
   if (String(asset.url || '').startsWith('data:image/svg+xml')) {
-    return 'demo' satisfies WorkflowImageAssetSource
+    return 'demo'
   }
 
-  return 'oss' satisfies WorkflowImageAssetSource
+  return 'oss'
 }
 
-function resolveImageMimeType(asset: Partial<WorkflowImageAsset>, sourceType: WorkflowImageAssetSource) {
+function resolveImageMimeType(asset = {}, sourceType) {
   if (asset.mimeType) {
     return String(asset.mimeType)
   }
@@ -77,33 +45,26 @@ function resolveImageMimeType(asset: Partial<WorkflowImageAsset>, sourceType: Wo
   return null
 }
 
-function normalizeVariantIndex(value: unknown) {
+function normalizeVariantIndex(value) {
   const numeric = Number(value)
   return Number.isFinite(numeric) ? numeric : null
 }
 
-function normalizeSourceLabel(value: unknown, fallback = '') {
+function normalizeSourceLabel(value, fallback = '') {
   const normalized = String(value || '').trim()
   return normalized || fallback
 }
 
-function getRuntimeSummary(
-  runtimeState: WorkflowPreflightRuntimeState = {},
-  moduleId: string,
-): PreflightModuleRuntimeSummary | null {
+function getRuntimeSummary(runtimeState = {}, moduleId) {
   return runtimeState[moduleId] || null
 }
 
-function buildPromptImageReferenceLabel(
-  index: number,
-  label: string,
-  prefix: '参考图' | '输入图' = '参考图',
-) {
+function buildPromptImageReferenceLabel(index, label, prefix = '参考图') {
   const normalizedLabel = normalizeSourceLabel(label, '未命名模块')
   return `${prefix}${index}（${normalizedLabel}）`
 }
 
-function stringifyPromptFieldValue(value: unknown) {
+function stringifyPromptFieldValue(value) {
   if (value == null) return ''
 
   if (Array.isArray(value)) {
@@ -130,7 +91,7 @@ function stringifyPromptFieldValue(value: unknown) {
   return ''
 }
 
-export function isWorkflowImageAsset(value: unknown): value is WorkflowImageAsset {
+export function isWorkflowImageAsset(value) {
   return Boolean(
     value
     && typeof value === 'object'
@@ -140,7 +101,7 @@ export function isWorkflowImageAsset(value: unknown): value is WorkflowImageAsse
   )
 }
 
-export function normalizeWorkflowImageAsset(asset: Partial<WorkflowImageAsset> | null | undefined) {
+export function normalizeWorkflowImageAsset(asset) {
   if (!asset?.url) return null
 
   const sourceType = resolveImageSourceType(asset)
@@ -158,16 +119,14 @@ export function normalizeWorkflowImageAsset(asset: Partial<WorkflowImageAsset> |
     sourceKey: normalizeSourceLabel(asset.sourceKey),
     sourceTitle: normalizeSourceLabel(asset.sourceTitle),
     isObjectUrl: Boolean(asset.isObjectUrl ?? sourceType === 'local-file'),
-  } satisfies WorkflowImageAsset
+  }
 }
 
-export function normalizeWorkflowImageAssetList(list: unknown): WorkflowImageAsset[] {
+export function normalizeWorkflowImageAssetList(list) {
   if (!Array.isArray(list)) return []
 
-  return list.reduce<WorkflowImageAsset[]>((acc, item) => {
-    const normalized = isWorkflowImageAsset(item)
-      ? normalizeWorkflowImageAsset(item)
-      : normalizeWorkflowImageAsset(item as Partial<WorkflowImageAsset>)
+  return list.reduce((acc, item) => {
+    const normalized = normalizeWorkflowImageAsset(item)
 
     if (normalized?.url) {
       acc.push(normalized)
@@ -177,15 +136,15 @@ export function normalizeWorkflowImageAssetList(list: unknown): WorkflowImageAss
   }, [])
 }
 
-export function isWorkflowReferenceableImageAsset(asset: WorkflowImageAsset | null | undefined) {
+export function isWorkflowReferenceableImageAsset(asset) {
   return Boolean(asset && asset.sourceType !== 'demo')
 }
 
-export function filterWorkflowReferenceableImageAssets(assets: WorkflowImageAsset[] = []) {
+export function filterWorkflowReferenceableImageAssets(assets = []) {
   return normalizeWorkflowImageAssetList(assets).filter(isWorkflowReferenceableImageAsset)
 }
 
-export function createLocalWorkflowImageAsset(file: File, asset: Partial<WorkflowImageAsset> = {}) {
+export function createLocalWorkflowImageAsset(file, asset = {}) {
   return normalizeWorkflowImageAsset({
     ...asset,
     id: asset.id || buildRuntimeId('workflow-local'),
@@ -195,27 +154,27 @@ export function createLocalWorkflowImageAsset(file: File, asset: Partial<Workflo
     mimeType: asset.mimeType || file.type || null,
     sourceType: 'local-file',
     isObjectUrl: asset.isObjectUrl ?? true,
-  }) as WorkflowImageAsset
+  })
 }
 
-export function createOssWorkflowImageAsset(asset: Partial<WorkflowImageAsset>) {
+export function createOssWorkflowImageAsset(asset) {
   return normalizeWorkflowImageAsset({
     ...asset,
     sourceType: 'oss',
     isObjectUrl: false,
-  }) as WorkflowImageAsset | null
+  })
 }
 
-export function createDemoWorkflowImageAsset(asset: Partial<WorkflowImageAsset>) {
+export function createDemoWorkflowImageAsset(asset) {
   return normalizeWorkflowImageAsset({
     ...asset,
     id: asset.id || buildRuntimeId('workflow-demo'),
     sourceType: 'demo',
     isObjectUrl: false,
-  }) as WorkflowImageAsset | null
+  })
 }
 
-export async function ensureWorkflowImageAssetOnOss(asset: WorkflowImageAsset) {
+export async function ensureWorkflowImageAssetOnOss(asset) {
   const normalized = normalizeWorkflowImageAsset(asset)
   if (!normalized) {
     throw new Error('图片资源无效')
@@ -237,10 +196,10 @@ export async function ensureWorkflowImageAssetOnOss(asset: WorkflowImageAsset) {
   return normalizeWorkflowImageAsset({
     ...normalized,
     ossPath,
-  }) as WorkflowImageAsset
+  })
 }
 
-export async function ensureWorkflowImageAssetsOnOss(assets: WorkflowImageAsset[] = []) {
+export async function ensureWorkflowImageAssetsOnOss(assets = []) {
   const normalizedAssets = filterWorkflowReferenceableImageAssets(assets)
   const resolvedAssets = await Promise.all(
     normalizedAssets.map(asset => ensureWorkflowImageAssetOnOss(asset)),
@@ -250,22 +209,18 @@ export async function ensureWorkflowImageAssetsOnOss(assets: WorkflowImageAsset[
     assets: resolvedAssets,
     ossPaths: resolvedAssets
       .map(asset => asset.ossPath)
-      .filter((ossPath): ossPath is string => Boolean(ossPath)),
+      .filter(Boolean),
   }
 }
 
-export function resolveBindingRuntimeValue(
-  binding: BindingDefinition,
-  runtimeState: WorkflowPreflightRuntimeState = {},
-  modules: WorkflowModuleDefinition[] = [],
-): WorkflowResolvedBindingValue {
+export function resolveBindingRuntimeValue(binding, runtimeState = {}, modules = []) {
   const sourceModule = modules.find(module => module.id === binding.sourceModuleId)
   const sourceModuleTitle = sourceModule?.title || `${binding.label || binding.key}（已删除）`
   const runtimeSummary = getRuntimeSummary(runtimeState, binding.sourceModuleId)
 
   let textValue = ''
-  let rawImageAssets: WorkflowImageAsset[] = []
-  let imageAssets: WorkflowImageAsset[] = []
+  let rawImageAssets = []
+  let imageAssets = []
   let count = 0
 
   if (binding.sourceOutputKey === 'text') {
@@ -291,7 +246,7 @@ export function resolveBindingRuntimeValue(
       ? 'ready'
       : rawImageAssets.length > 0
         ? 'demo-only'
-      : 'missing'
+        : 'missing'
 
   return {
     bindingKey: binding.key,
@@ -308,19 +263,15 @@ export function resolveBindingRuntimeValue(
   }
 }
 
-export function resolveBindingRuntimeValues(
-  bindings: BindingDefinition[] = [],
-  runtimeState: WorkflowPreflightRuntimeState = {},
-  modules: WorkflowModuleDefinition[] = [],
-) {
+export function resolveBindingRuntimeValues(bindings = [], runtimeState = {}, modules = []) {
   return bindings.map(binding => resolveBindingRuntimeValue(binding, runtimeState, modules))
 }
 
-export function getResolvedBindingValueCount(bindingValue: WorkflowResolvedBindingValue) {
+export function getResolvedBindingValueCount(bindingValue) {
   return Number(bindingValue?.count || 0)
 }
 
-export function isResolvedBindingReady(bindingValue: WorkflowResolvedBindingValue) {
+export function isResolvedBindingReady(bindingValue) {
   return getResolvedBindingValueCount(bindingValue) > 0
 }
 
@@ -331,11 +282,11 @@ export function renderWorkflowPromptTemplate({
   preflightRuntimeState = {},
   fields = [],
   fieldValues = {},
-}: RenderWorkflowPromptOptions): WorkflowPromptRenderResult {
+}) {
   const bindingMap = new Map(bindings.map(binding => [binding.key, binding]))
   const fieldMap = new Map(fields.map(field => [field.bindKey, field]))
-  const imageReferences: WorkflowPromptImageReference[] = []
-  const missingTokens: string[] = []
+  const imageReferences = []
+  const missingTokens = []
   let imageReferenceIndex = 0
 
   const prompt = replaceWorkflowTemplateTokens(
@@ -412,7 +363,7 @@ export function renderWorkflowPromptTemplate({
   }
 }
 
-export function buildWorkflowDetailKey(sourceKey: string, imageKey: string) {
+export function buildWorkflowDetailKey(sourceKey, imageKey) {
   const normalizedSourceKey = normalizeSourceLabel(sourceKey, 'workflow-material')
   const normalizedImageKey = normalizeSourceLabel(imageKey)
 
@@ -420,11 +371,8 @@ export function buildWorkflowDetailKey(sourceKey: string, imageKey: string) {
   return `${normalizedSourceKey}:${normalizedImageKey}`
 }
 
-export function buildWorkflowConfirmationMaterial(
-  image: Partial<WorkflowImageAsset> | WorkflowImageAsset | null | undefined,
-  options: BuildWorkflowConfirmationMaterialOptions = {},
-) {
-  const normalizedImage = normalizeWorkflowImageAsset(image as Partial<WorkflowImageAsset>)
+export function buildWorkflowConfirmationMaterial(image, options = {}) {
+  const normalizedImage = normalizeWorkflowImageAsset(image)
   if (!normalizedImage?.url) return null
 
   const sourceKey = normalizeSourceLabel(options.sourceKey, normalizedImage.sourceKey || 'workflow-material')
@@ -445,12 +393,10 @@ export function buildWorkflowConfirmationMaterial(
     variantIndex: options.variantIndex ?? normalizedImage.variantIndex ?? null,
     sourceKey,
     sourceTitle,
-  } satisfies WorkflowConfirmationMaterial
+  }
 }
 
-export function normalizeWorkflowConfirmationMaterial(
-  material: Partial<WorkflowConfirmationMaterial> | null | undefined,
-) {
+export function normalizeWorkflowConfirmationMaterial(material) {
   if (!material?.url) return null
 
   const sourceKey = normalizeSourceLabel(material.sourceKey, 'workflow-material')
@@ -467,17 +413,14 @@ export function normalizeWorkflowConfirmationMaterial(
     variantIndex: normalizeVariantIndex(material.variantIndex),
     sourceKey,
     sourceTitle,
-  } satisfies WorkflowConfirmationMaterial
+  }
 }
 
-export function convertAutomationResultsToConfirmationMaterials(
-  module: Pick<AutomationModuleDefinition, 'id' | 'title'>,
-  images: Array<Partial<WorkflowImageAsset> | WorkflowImageAsset>,
-) {
+export function convertAutomationResultsToConfirmationMaterials(module, images) {
   const sourceKey = `workflow-automation:${module.id}`
   const sourceTitle = module.title || '自动化结果'
 
-  return images.reduce<WorkflowConfirmationMaterial[]>((acc, image, index) => {
+  return (Array.isArray(images) ? images : []).reduce((acc, image, index) => {
     const material = buildWorkflowConfirmationMaterial(image, {
       sourceKey,
       sourceTitle,

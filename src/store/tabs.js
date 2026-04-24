@@ -20,19 +20,20 @@ export const useTabsStore = defineStore('tabs', {
 
     // 添加标签（路由跳转时调用）
     addTab(route) {
-      const { path, name, meta } = route
+      const { path, fullPath, name, meta } = route
+      const targetPath = fullPath || path
       // 已存在则只切换激活
-      if (this.tabs.some(t => t.path === path)) {
-        this.activeTab = path
+      if (this.tabs.some(t => t.path === targetPath)) {
+        this.activeTab = targetPath
         return
       }
       this.tabs.push({
-        path,
+        path: targetPath,
         name:  name || path,
         title: meta?.title || path,
         fixed: false,
       })
-      this.activeTab = path
+      this.activeTab = targetPath
       if (name && !this.cachedViews.includes(name)) {
         this.cachedViews.push(name)
       }

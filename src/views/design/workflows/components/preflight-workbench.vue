@@ -439,10 +439,9 @@
   </div>
 </template>
 
-<script setup lang="ts">
+<script setup>
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import type { UploadFile } from 'element-plus'
 import {
   Close,
   Delete,
@@ -453,15 +452,6 @@ import {
 import { generateMultiple } from '@/api/imageStudio'
 import { useAuthStore } from '@/store/auth'
 import WorkflowRichTextEditor from './workflow-rich-text-editor.vue'
-import type {
-  BindingDefinition,
-  ModuleFormDefinition,
-  PreflightModuleDefinition,
-  WorkflowConfirmationMaterial,
-  WorkflowImageAsset,
-  WorkflowModuleDefinition,
-  WorkflowPreflightRuntimeState,
-} from '../types/workflow'
 import {
   buildMentionItemsFromBindings,
   buildMentionItemsFromFormFields,
@@ -481,36 +471,28 @@ import {
 
 defineOptions({ name: 'WorkflowPreflightWorkbench' })
 
-interface ModuleRuntimeState {
-  values: Record<string, unknown>
-  outputImages: WorkflowImageAsset[]
-  selectedOutputImageIds: string[]
-  generating: boolean
-  successCount: number
-  generateTarget: number
-}
-
-const props = withDefaults(defineProps<{
-  modules: WorkflowModuleDefinition[]
-  model?: string
-  readonly?: boolean
-}>(), {
-  model: '',
-  readonly: true,
+const props = defineProps({
+  modules: {
+    type: Array,
+    default: () => [],
+  },
+  model: {
+    type: String,
+    default: '',
+  },
+  readonly: {
+    type: Boolean,
+    default: true,
+  },
 })
 
-const emit = defineEmits<{
-  (event: 'edit-module', module: PreflightModuleDefinition): void
-  (event: 'delete-module', module: PreflightModuleDefinition): void
-  (event: 'add-to-confirmation', materials: WorkflowConfirmationMaterial[]): void
-  (event: 'runtime-state-change', state: WorkflowPreflightRuntimeState): void
-}>()
+const emit = defineEmits(['edit-module', 'delete-module', 'add-to-confirmation', 'runtime-state-change'])
 
 const activeModuleId = ref('')
 const previewVisible = ref(false)
-const previewUrlList = ref<string[]>([])
+const previewUrlList = ref([])
 const previewIndex = ref(0)
-const moduleStates = reactive<Record<string, ModuleRuntimeState>>({})
+const moduleStates = reactive({})
 const authStore = useAuthStore()
 
 const preflightModules = computed(() =>
@@ -586,8 +568,8 @@ const activeModuleMentionItems = computed(() =>
   activeModule.value ? buildMentionItemsFromBindings(activeModule.value.bindings, props.modules) : [],
 )
 
-const preflightRuntimeState = computed<WorkflowPreflightRuntimeState>(() =>
-  preflightModules.value.reduce<WorkflowPreflightRuntimeState>((acc, module) => {
+const preflightRuntimeState = computed(() =>
+  preflightModules.value.reduce((acc, module) => {
     const state = moduleStates[module.id]
     const outputImages = normalizeWorkflowImageAssetList(state?.outputImages)
     const selectedIdSet = new Set(state?.selectedOutputImageIds || [])
@@ -649,11 +631,11 @@ onBeforeUnmount(() => {
   Object.values(moduleStates).forEach(cleanupModuleState)
 })
 
-function isPreflightModule(module: WorkflowModuleDefinition): module is PreflightModuleDefinition {
+function isPreflightModule(module) {
   return module.type === 'preflight'
 }
 
-function syncModuleStates(modules: PreflightModuleDefinition[]) {
+function syncModuleStates(modules) {
   const moduleIdSet = new Set(modules.map(module => module.id))
 
   Object.entries(moduleStates).forEach(([moduleId, state]) => {
@@ -699,14 +681,14 @@ function syncModuleStates(modules: PreflightModuleDefinition[]) {
   })
 }
 
-function buildInitialModuleValues(module: PreflightModuleDefinition) {
-  return module.forms.reduce<Record<string, unknown>>((acc, field) => {
+function buildInitialModuleValues(module) {
+  return module.forms.reduce((acc, field) => {
     acc[field.bindKey] = resolveFieldInitialValue(field)
     return acc
   }, {})
 }
 
-function resolveFieldInitialValue(field: ModuleFormDefinition) {
+function resolveFieldInitialValue(field) {
   if (field.defaultValue !== undefined) {
     if (Array.isArray(field.defaultValue)) {
       return [...field.defaultValue]
@@ -723,26 +705,26 @@ function resolveFieldInitialValue(field: ModuleFormDefinition) {
   return ''
 }
 
-function cleanupModuleState(state: ModuleRuntimeState) {
+function cleanupModuleState(state) {
   Object.values(state.values).forEach(cleanupStateValue)
   state.outputImages.forEach(revokePreviewImage)
 }
 
-function cleanupStateValue(value: unknown) {
+function cleanupStateValue(value) {
   if (Array.isArray(value)) {
-    value.forEach(item => revokePreviewImage(item as WorkflowImageAsset))
+    value.forEach(item => revokePreviewImage(item))
     return
   }
 
-  revokePreviewImage(value as WorkflowImageAsset)
+  revokePreviewImage(value)
 }
 
-function revokePreviewImage(image: WorkflowImageAsset | null | undefined) {
+function revokePreviewImage(image) {
   if (!image?.url || !image.isObjectUrl) return
   URL.revokeObjectURL(image.url)
 }
 
-function getModuleState(moduleId: string) {
+function getModuleState(moduleId) {
   if (!moduleStates[moduleId]) {
     moduleStates[moduleId] = {
       values: {},
@@ -757,12 +739,12 @@ function getModuleState(moduleId: string) {
   return moduleStates[moduleId]
 }
 
-function getInputFields(module: PreflightModuleDefinition) {
+function getInputFields(module) {
   const outputField = getTextOutputField(module)
   return module.forms.filter(field => field.id !== outputField?.id)
 }
 
-function getTextOutputField(module: PreflightModuleDefinition) {
+function getTextOutputField(module) {
   if (module.output.valueType !== 'text') return null
 
   return module.forms.find(field =>
@@ -770,7 +752,7 @@ function getTextOutputField(module: PreflightModuleDefinition) {
   ) || null
 }
 
-function getModuleTextOutput(module: PreflightModuleDefinition) {
+function getModuleTextOutput(module) {
   const outputField = getTextOutputField(module)
   if (!outputField) return ''
 
@@ -778,7 +760,7 @@ function getModuleTextOutput(module: PreflightModuleDefinition) {
   return String(value || '')
 }
 
-function getModuleTextOutputSummary(module: PreflightModuleDefinition) {
+function getModuleTextOutputSummary(module) {
   const text = renderBindingTemplateAsPlainText(
     getModuleTextOutput(module),
     buildModuleRuntimeMentionItems(module),
@@ -799,38 +781,38 @@ function getModuleTextOutputSummary(module: PreflightModuleDefinition) {
   return `点击后填写${module.title}`
 }
 
-function buildModuleRuntimeMentionItems(module: PreflightModuleDefinition) {
+function buildModuleRuntimeMentionItems(module) {
   return [
     ...buildMentionItemsFromBindings(module.bindings, props.modules),
     ...buildMentionItemsFromFormFields(getInputFields(module)),
   ]
 }
 
-function getFieldImageList(moduleId: string, field: ModuleFormDefinition) {
+function getFieldImageList(moduleId, field) {
   const value = getModuleState(moduleId).values[field.bindKey]
   return normalizePreviewImageList(value)
 }
 
-function getFieldTextValue(moduleId: string, field: ModuleFormDefinition) {
+function getFieldTextValue(moduleId, field) {
   const value = getModuleState(moduleId).values[field.bindKey]
   return String(value || '')
 }
 
-function setFieldTextValue(moduleId: string, field: ModuleFormDefinition, value: string) {
+function setFieldTextValue(moduleId, field, value) {
   getModuleState(moduleId).values[field.bindKey] = value
 }
 
-function getModuleOutputImages(module: PreflightModuleDefinition) {
+function getModuleOutputImages(module) {
   return getModuleState(module.id).outputImages
 }
 
-function getModuleSelectedOutputImages(module: PreflightModuleDefinition) {
+function getModuleSelectedOutputImages(module) {
   const state = getModuleState(module.id)
   const selectedIdSet = new Set(state.selectedOutputImageIds)
   return state.outputImages.filter(image => selectedIdSet.has(image.id))
 }
 
-function getModulePreviewImages(module: PreflightModuleDefinition) {
+function getModulePreviewImages(module) {
   if (module.output.selectionMode === 'none') {
     return getModuleOutputImages(module)
   }
@@ -838,28 +820,28 @@ function getModulePreviewImages(module: PreflightModuleDefinition) {
   return getModuleSelectedOutputImages(module)
 }
 
-function getModuleOutputPreview(module: PreflightModuleDefinition) {
+function getModuleOutputPreview(module) {
   return getModulePreviewImages(module)[0] || null
 }
 
-function getModuleOutputExtraCount(module: PreflightModuleDefinition) {
+function getModuleOutputExtraCount(module) {
   return Math.max(getModulePreviewImages(module).length - 1, 0)
 }
 
-function hasSelectedModuleOutputImages(module: PreflightModuleDefinition) {
+function hasSelectedModuleOutputImages(module) {
   return getModuleSelectedOutputImages(module).length > 0
 }
 
-function hasModulePendingSelection(module: PreflightModuleDefinition) {
+function hasModulePendingSelection(module) {
   return module.output.selectionMode !== 'none'
     && getModuleOutputImages(module).length > 0
     && !hasSelectedModuleOutputImages(module)
 }
 
-function getModuleConfirmationMaterials(module: PreflightModuleDefinition) {
+function getModuleConfirmationMaterials(module) {
   const sourceKey = `workflow-preflight:${module.id}`
 
-  return getModulePreviewImages(module).reduce<WorkflowConfirmationMaterial[]>((acc, image, index) => {
+  return getModulePreviewImages(module).reduce((acc, image, index) => {
     const material = buildWorkflowConfirmationMaterial(image, {
       sourceKey,
       sourceTitle: module.title,
@@ -874,11 +856,11 @@ function getModuleConfirmationMaterials(module: PreflightModuleDefinition) {
   }, [])
 }
 
-function normalizePreviewImageList(value: unknown) {
+function normalizePreviewImageList(value) {
   return normalizeWorkflowImageAssetList(value)
 }
 
-function resolveFieldTypeLabel(field: ModuleFormDefinition) {
+function resolveFieldTypeLabel(field) {
   if (field.type === 'image_upload' || field.type === 'image_list_upload') return '图片'
   if (field.type === 'number_input') return '数字'
   if (field.type === 'switch') return '开关'
@@ -888,42 +870,38 @@ function resolveFieldTypeLabel(field: ModuleFormDefinition) {
   return '文本'
 }
 
-function isImageField(field: ModuleFormDefinition) {
+function isImageField(field) {
   return field.type === 'image_upload' || field.type === 'image_list_upload'
 }
 
-function isMultiImageField(field: ModuleFormDefinition) {
+function isMultiImageField(field) {
   return field.type === 'image_list_upload' || getFieldMaxItems(field) > 1
 }
 
-function getFieldMaxItems(field: ModuleFormDefinition) {
+function getFieldMaxItems(field) {
   return Math.max(1, Number(field.maxItems) || (field.type === 'image_list_upload' ? 9 : 1))
 }
 
-function canAppendFieldImages(moduleId: string, field: ModuleFormDefinition) {
+function canAppendFieldImages(moduleId, field) {
   return getFieldImageList(moduleId, field).length < getFieldMaxItems(field)
 }
 
-function resolveOutputMaxItems(module: PreflightModuleDefinition) {
+function resolveOutputMaxItems(module) {
   return Math.max(1, Number(module.generate?.count) || 1)
 }
 
-function canAppendOutputImages(module: PreflightModuleDefinition) {
+function canAppendOutputImages(module) {
   return module.output.allowManualUpload
     && getModuleOutputImages(module).length < resolveOutputMaxItems(module)
 }
 
-function getModuleRemainingLoadingCount(module: PreflightModuleDefinition) {
+function getModuleRemainingLoadingCount(module) {
   const state = getModuleState(module.id)
   if (!state.generating) return 0
   return Math.max((state.generateTarget || resolveOutputMaxItems(module)) - state.successCount, 0)
 }
 
-function syncOutputSelection(
-  module: PreflightModuleDefinition,
-  state = getModuleState(module.id),
-  options: { autoSelectFirst?: boolean } = {},
-) {
+function syncOutputSelection(module, state = getModuleState(module.id), options = {}) {
   const autoSelectFirst = Boolean(options.autoSelectFirst)
   const availableIds = new Set(state.outputImages.map(image => image.id))
   const currentSelectedIds = state.selectedOutputImageIds.filter(id => availableIds.has(id))
@@ -948,11 +926,11 @@ function syncOutputSelection(
   state.selectedOutputImageIds = currentSelectedIds
 }
 
-function isOutputImageSelected(module: PreflightModuleDefinition, imageId: string) {
+function isOutputImageSelected(module, imageId) {
   return getModuleState(module.id).selectedOutputImageIds.includes(imageId)
 }
 
-function toggleOutputImageSelection(module: PreflightModuleDefinition, imageId: string) {
+function toggleOutputImageSelection(module, imageId) {
   if (module.output.selectionMode === 'none') return
 
   const state = getModuleState(module.id)
@@ -974,18 +952,18 @@ function toggleOutputImageSelection(module: PreflightModuleDefinition, imageId: 
     .filter(id => nextSelectedIds.has(id))
 }
 
-function getOutputSelectionModeLabel(module: PreflightModuleDefinition) {
+function getOutputSelectionModeLabel(module) {
   if (module.output.selectionMode === 'single') return '单选结果'
   if (module.output.selectionMode === 'multi') return '多选结果'
   return '无需选图'
 }
 
-function getOutputSelectionActionText(module: PreflightModuleDefinition, imageId: string) {
+function getOutputSelectionActionText(module, imageId) {
   if (!isOutputImageSelected(module, imageId)) return '选中'
   return module.output.selectionMode === 'multi' ? '已选中' : '当前选中'
 }
 
-function buildModuleCardMeta(module: PreflightModuleDefinition) {
+function buildModuleCardMeta(module) {
   const dependencyText = module.bindings.length ? `依赖 ${module.bindings.length} 个模块` : '无依赖'
 
   if (module.output.valueType === 'text') {
@@ -1006,7 +984,7 @@ function buildModuleCardMeta(module: PreflightModuleDefinition) {
   return dependencyText
 }
 
-async function handleFieldImageUpload(moduleId: string, field: ModuleFormDefinition, file: UploadFile) {
+async function handleFieldImageUpload(moduleId, field, file) {
   const rawFile = file.raw
   if (!rawFile || !isImageField(field)) return
 
@@ -1034,7 +1012,7 @@ async function handleFieldImageUpload(moduleId: string, field: ModuleFormDefinit
   }
 }
 
-function removeFieldImage(moduleId: string, field: ModuleFormDefinition, imageId: string) {
+function removeFieldImage(moduleId, field, imageId) {
   const state = getModuleState(moduleId)
   const currentList = getFieldImageList(moduleId, field)
   const target = currentList.find(item => item.id === imageId)
@@ -1046,7 +1024,7 @@ function removeFieldImage(moduleId: string, field: ModuleFormDefinition, imageId
   state.values[field.bindKey] = currentList.filter(item => item.id !== imageId)
 }
 
-async function handleOutputImageUpload(module: PreflightModuleDefinition, file: UploadFile) {
+async function handleOutputImageUpload(module, file) {
   const rawFile = file.raw
   if (!rawFile) return
 
@@ -1067,7 +1045,7 @@ async function handleOutputImageUpload(module: PreflightModuleDefinition, file: 
   }
 }
 
-function removeOutputImage(module: PreflightModuleDefinition, imageId: string) {
+function removeOutputImage(module, imageId) {
   const state = getModuleState(module.id)
   const target = state.outputImages.find(item => item.id === imageId)
 
@@ -1079,33 +1057,28 @@ function removeOutputImage(module: PreflightModuleDefinition, imageId: string) {
   syncOutputSelection(module, state)
 }
 
-function removeModulePreviewImage(module: PreflightModuleDefinition) {
+function removeModulePreviewImage(module) {
   const previewImage = getModuleOutputPreview(module)
   if (!previewImage?.id) return
 
   removeOutputImage(module, previewImage.id)
 }
 
-function handleAddModuleOutputsToConfirmation(module: PreflightModuleDefinition) {
+function handleAddModuleOutputsToConfirmation(module) {
   const materials = getModuleConfirmationMaterials(module)
   if (!materials.length) return
 
   emit('add-to-confirmation', materials)
 }
 
-function dedupeOssPaths(paths: Array<string | null | undefined>) {
-  return Array.from(new Set(paths.filter((path): path is string => Boolean(path))))
+function dedupeOssPaths(paths) {
+  return Array.from(new Set((Array.isArray(paths) ? paths : []).filter(Boolean)))
 }
 
-function buildGeneratedOutputImages(
-  module: PreflightModuleDefinition,
-  images: Array<Record<string, any>> = [],
-  description: string,
-  startVariantIndex: number,
-) {
+function buildGeneratedOutputImages(module, images = [], description, startVariantIndex) {
   const sourceKey = `workflow-preflight:${module.id}`
 
-  return images.reduce<WorkflowImageAsset[]>((acc, image, index) => {
+  return images.reduce((acc, image, index) => {
     const variantIndex = startVariantIndex + index + 1
     const normalized = createOssWorkflowImageAsset({
       ...image,
@@ -1127,7 +1100,7 @@ function buildGeneratedOutputImages(
   }, [])
 }
 
-async function handleGenerateModule(module: PreflightModuleDefinition) {
+async function handleGenerateModule(module) {
   if (props.readonly || module.output.supportsGeneration === false) return
 
   if (!hasSatisfiedDependencies(module)) {
@@ -1229,11 +1202,11 @@ async function handleGenerateModule(module: PreflightModuleDefinition) {
   }
 }
 
-function createPreviewImage(file: File) {
+function createPreviewImage(file) {
   return createLocalWorkflowImageAsset(file)
 }
 
-async function createUploadedPreviewImage(file: File) {
+async function createUploadedPreviewImage(file) {
   const previewImage = createPreviewImage(file)
 
   try {
@@ -1244,7 +1217,7 @@ async function createUploadedPreviewImage(file: File) {
   }
 }
 
-function openImagePreview(list: WorkflowImageAsset[], targetId?: string) {
+function openImagePreview(list, targetId) {
   const previewList = normalizePreviewImageList(list)
   if (!previewList.length) return
 
@@ -1256,7 +1229,7 @@ function openImagePreview(list: WorkflowImageAsset[], targetId?: string) {
   previewVisible.value = true
 }
 
-function buildModuleSummary(module: PreflightModuleDefinition) {
+function buildModuleSummary(module) {
   const inputCount = getInputFields(module).length
   const dependencyCount = module.bindings.length
 
@@ -1267,7 +1240,7 @@ function buildModuleSummary(module: PreflightModuleDefinition) {
   return `${inputCount} 个输入项 · ${dependencyCount} 个依赖 · ${resolveOutputMaxItems(module)} 张结果图`
 }
 
-function getDependencyLabels(module: PreflightModuleDefinition) {
+function getDependencyLabels(module) {
   return module.bindings.map(binding => {
     const sourceModule = preflightModules.value.find(item => item.id === binding.sourceModuleId)
     if (sourceModule) {
@@ -1278,11 +1251,11 @@ function getDependencyLabels(module: PreflightModuleDefinition) {
   })
 }
 
-function handleEditModule(module: PreflightModuleDefinition) {
+function handleEditModule(module) {
   emit('edit-module', module)
 }
 
-async function handleDeleteModule(module: PreflightModuleDefinition) {
+async function handleDeleteModule(module) {
   const affectedModuleTitles = props.modules
     .filter(item => item.id !== module.id)
     .filter(item => item.bindings.some(binding => binding.sourceModuleId === module.id))
@@ -1309,7 +1282,7 @@ async function handleDeleteModule(module: PreflightModuleDefinition) {
   emit('delete-module', module)
 }
 
-function hasInvalidDependencies(module: PreflightModuleDefinition) {
+function hasInvalidDependencies(module) {
   if (!module.bindings.length) return false
 
   return module.bindings.some(binding =>
@@ -1317,12 +1290,12 @@ function hasInvalidDependencies(module: PreflightModuleDefinition) {
   )
 }
 
-function hasSatisfiedDependencies(module: PreflightModuleDefinition) {
+function hasSatisfiedDependencies(module) {
   if (!module.bindings.length) return true
   return module.bindings.every(binding => getBindingResolvedCount(binding) > 0)
 }
 
-function getUnsatisfiedDependencyLabels(module: PreflightModuleDefinition) {
+function getUnsatisfiedDependencyLabels(module) {
   return Array.from(new Set(
     module.bindings.flatMap(binding =>
       getBindingResolvedCount(binding) > 0 ? [] : [getBindingBlockedLabel(binding)],
@@ -1330,13 +1303,13 @@ function getUnsatisfiedDependencyLabels(module: PreflightModuleDefinition) {
   ))
 }
 
-function getBindingResolvedCount(binding: BindingDefinition) {
+function getBindingResolvedCount(binding) {
   return getResolvedBindingValueCount(
     resolveBindingRuntimeValue(binding, preflightRuntimeState.value, props.modules),
   )
 }
 
-function getBindingBlockedLabel(binding: BindingDefinition) {
+function getBindingBlockedLabel(binding) {
   const resolved = resolveBindingRuntimeValue(binding, preflightRuntimeState.value, props.modules)
 
   if (resolved.status === 'demo-only') {

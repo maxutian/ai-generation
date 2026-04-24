@@ -27,17 +27,21 @@
   </div>
 </template>
 
-<script setup lang="ts">
+<script setup>
 import { ref, watch } from 'vue'
-
-import type { WorkflowMentionItem } from './workflow-rich-text-utils'
 
 defineOptions({ name: 'WorkflowRichTextMentionList' })
 
-const props = defineProps<{
-  items: WorkflowMentionItem[]
-  command: (item: WorkflowMentionItem) => void
-}>()
+const props = defineProps({
+  items: {
+    type: Array,
+    default: () => [],
+  },
+  command: {
+    type: Function,
+    default: () => {},
+  },
+})
 
 const selectedIndex = ref(0)
 
@@ -54,14 +58,14 @@ watch(
   { immediate: true },
 )
 
-function selectItem(index: number) {
+function selectItem(index) {
   const item = props.items[index]
   if (!item) return
 
   props.command(item)
 }
 
-function onKeyDown({ event }: { event: KeyboardEvent }) {
+function onKeyDown({ event }) {
   if (!props.items.length) {
     return false
   }

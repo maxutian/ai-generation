@@ -285,7 +285,7 @@
   </div>
 </template>
 
-<script setup lang="ts">
+<script setup>
 import { computed, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
@@ -302,16 +302,6 @@ import {
 import { downloadImage } from '@/api/imageStudio'
 import { useGenerateQueueStore } from '@/store/generateQueue'
 
-import type {
-  AutomationModuleDefinition,
-  BindingDefinition,
-  PreflightModuleDefinition,
-  WorkflowConfirmationMaterial,
-  WorkflowImageAsset,
-  WorkflowModuleDefinition,
-  WorkflowPreflightRuntimeState,
-  WorkflowResolvedBindingValue,
-} from '../types/workflow'
 import {
   buildWorkflowDetailKey,
   convertAutomationResultsToConfirmationMaterials,
@@ -325,49 +315,38 @@ import {
 
 defineOptions({ name: 'WorkflowAutomationWorkbench' })
 
-interface AutomationResultImage extends WorkflowImageAsset {
-  detailKey: string
-  sourceKey: string
-  sourceTitle: string
-  variantIndex: number
-}
-
-interface AutomationModuleRuntimeState {
-  images: AutomationResultImage[]
-  description: string
-  error: string
-  taskId: string
-  runId: number
-  preparing: boolean
-  referenceAssetCache: Record<string, WorkflowImageAsset>
-}
-
-const props = withDefaults(defineProps<{
-  modules: WorkflowModuleDefinition[]
-  model?: string
-  preflightRuntimeState?: WorkflowPreflightRuntimeState
-  selectedImageIds?: string[]
-  readonly?: boolean
-}>(), {
-  model: '',
-  preflightRuntimeState: () => ({}),
-  selectedImageIds: () => [],
-  readonly: true,
+const props = defineProps({
+  modules: {
+    type: Array,
+    default: () => [],
+  },
+  model: {
+    type: String,
+    default: '',
+  },
+  preflightRuntimeState: {
+    type: Object,
+    default: () => ({}),
+  },
+  selectedImageIds: {
+    type: Array,
+    default: () => [],
+  },
+  readonly: {
+    type: Boolean,
+    default: true,
+  },
 })
 
-const emit = defineEmits<{
-  (event: 'edit-module', module: AutomationModuleDefinition): void
-  (event: 'delete-module', module: AutomationModuleDefinition): void
-  (event: 'selection-change', materials: WorkflowConfirmationMaterial[]): void
-}>()
+const emit = defineEmits(['edit-module', 'delete-module', 'selection-change'])
 
 const queueStore = useGenerateQueueStore()
-const selectedModuleIds = ref<string[]>([])
+const selectedModuleIds = ref([])
 const isGeneratingAll = ref(false)
 const previewVisible = ref(false)
-const previewUrlList = ref<string[]>([])
+const previewUrlList = ref([])
 const previewIndex = ref(0)
-const moduleStates = reactive<Record<string, AutomationModuleRuntimeState>>({})
+const moduleStates = reactive({})
 
 const preflightModules = computed(() =>
   props.modules
@@ -497,15 +476,15 @@ watch(
   { immediate: true },
 )
 
-function isPreflightModule(module: WorkflowModuleDefinition): module is PreflightModuleDefinition {
+function isPreflightModule(module) {
   return module.type === 'preflight'
 }
 
-function isAutomationModule(module: WorkflowModuleDefinition): module is AutomationModuleDefinition {
+function isAutomationModule(module) {
   return module.type === 'automation'
 }
 
-function createAutomationModuleState(): AutomationModuleRuntimeState {
+function createAutomationModuleState() {
   return {
     images: [],
     description: '',
@@ -517,7 +496,7 @@ function createAutomationModuleState(): AutomationModuleRuntimeState {
   }
 }
 
-function syncModuleStates(modules: AutomationModuleDefinition[]) {
+function syncModuleStates(modules) {
   const activeIdSet = new Set(modules.map(module => module.id))
 
   Object.keys(moduleStates).forEach(moduleId => {
@@ -533,7 +512,7 @@ function syncModuleStates(modules: AutomationModuleDefinition[]) {
   })
 }
 
-function getModuleState(moduleId: string) {
+function getModuleState(moduleId) {
   if (!moduleStates[moduleId]) {
     moduleStates[moduleId] = createAutomationModuleState()
   }
@@ -541,11 +520,11 @@ function getModuleState(moduleId: string) {
   return moduleStates[moduleId]
 }
 
-function isModuleSelected(moduleId: string) {
+function isModuleSelected(moduleId) {
   return selectedModuleIdSet.value.has(moduleId)
 }
 
-function toggleModuleSelection(moduleId: string) {
+function toggleModuleSelection(moduleId) {
   if (!moduleId) return
 
   const nextSelectedIds = new Set(selectedModuleIdSet.value)
@@ -560,19 +539,19 @@ function toggleModuleSelection(moduleId: string) {
     .filter(id => nextSelectedIds.has(id))
 }
 
-function resolveGenerateCount(module: AutomationModuleDefinition) {
+function resolveGenerateCount(module) {
   return Math.max(1, Number(module.generate?.count) || 1)
 }
 
-function resolveAspectRatio(module: AutomationModuleDefinition) {
+function resolveAspectRatio(module) {
   return module.generate?.aspectRatio || '1:1'
 }
 
-function resolveResolution(module: AutomationModuleDefinition) {
+function resolveResolution(module) {
   return module.generate?.resolution || '1K'
 }
 
-function getOptionBadges(module: AutomationModuleDefinition) {
+function getOptionBadges(module) {
   const badges = [
     `${resolveGenerateCount(module)} 张`,
     resolveAspectRatio(module),
@@ -588,11 +567,11 @@ function getOptionBadges(module: AutomationModuleDefinition) {
   return badges
 }
 
-function getSourceModule(binding: BindingDefinition) {
+function getSourceModule(binding) {
   return preflightModules.value.find(item => item.id === binding.sourceModuleId) || null
 }
 
-function getBindingLabel(binding: BindingDefinition) {
+function getBindingLabel(binding) {
   const sourceModule = getSourceModule(binding)
   if (sourceModule) {
     return sourceModule.title
@@ -601,21 +580,21 @@ function getBindingLabel(binding: BindingDefinition) {
   return `${binding.label || binding.key}（已删除）`
 }
 
-function getResolvedBindings(module: AutomationModuleDefinition): WorkflowResolvedBindingValue[] {
+function getResolvedBindings(module) {
   return resolveBindingRuntimeValues(module.bindings, props.preflightRuntimeState, props.modules)
 }
 
-function getDependencyLabels(module: AutomationModuleDefinition) {
+function getDependencyLabels(module) {
   return module.bindings.map(getBindingLabel)
 }
 
-function getBindingResolvedCount(binding: BindingDefinition) {
+function getBindingResolvedCount(binding) {
   return getResolvedBindingValueCount(
     resolveBindingRuntimeValue(binding, props.preflightRuntimeState, props.modules),
   )
 }
 
-function getBindingBlockedLabel(binding: BindingDefinition) {
+function getBindingBlockedLabel(binding) {
   const resolved = resolveBindingRuntimeValue(binding, props.preflightRuntimeState, props.modules)
 
   if (resolved.status === 'demo-only') {
@@ -625,7 +604,7 @@ function getBindingBlockedLabel(binding: BindingDefinition) {
   return getBindingLabel(binding)
 }
 
-function getMissingDependencyLabels(module: AutomationModuleDefinition) {
+function getMissingDependencyLabels(module) {
   const labels = module.bindings.flatMap(binding =>
     getBindingResolvedCount(binding) > 0 ? [] : [getBindingBlockedLabel(binding)],
   )
@@ -633,12 +612,12 @@ function getMissingDependencyLabels(module: AutomationModuleDefinition) {
   return Array.from(new Set(labels))
 }
 
-function getDependencyText(module: AutomationModuleDefinition) {
+function getDependencyText(module) {
   const labels = getDependencyLabels(module)
   return labels.length ? labels.join(' + ') : '无依赖'
 }
 
-function getDependencyStatus(module: AutomationModuleDefinition) {
+function getDependencyStatus(module) {
   if (hasDeletedDependencies(module) || !isDependencyReady(module)) {
     return `缺少：${getMissingDependencyLabels(module).join('、')}`
   }
@@ -650,66 +629,66 @@ function getDependencyStatus(module: AutomationModuleDefinition) {
   return '前置图已就绪'
 }
 
-function hasDeletedDependencies(module: AutomationModuleDefinition) {
+function hasDeletedDependencies(module) {
   if (!module.bindings.length) return false
 
   return getResolvedBindings(module).some(binding => binding.status === 'deleted')
 }
 
-function isDependencyReady(module: AutomationModuleDefinition) {
+function isDependencyReady(module) {
   if (!module.bindings.length) return true
 
   return module.bindings.every(binding => getBindingResolvedCount(binding) > 0)
 }
 
-function isRunnableModule(module: AutomationModuleDefinition) {
+function isRunnableModule(module) {
   return !hasDeletedDependencies(module) && isDependencyReady(module)
 }
 
-function canIncludeModuleInFinalConfirmation(module: AutomationModuleDefinition) {
+function canIncludeModuleInFinalConfirmation(module) {
   return module.result?.includeInFinalConfirmation !== false
 }
 
-function isModuleSelectable(module: AutomationModuleDefinition) {
+function isModuleSelectable(module) {
   return canIncludeModuleInFinalConfirmation(module) && module.result?.selectable !== false
 }
 
-function getModuleTask(moduleId: string) {
+function getModuleTask(moduleId) {
   const taskId = getModuleState(moduleId).taskId
   if (!taskId) return null
   return queueStore.tasks.find(task => task.id === taskId) || null
 }
 
-function hasActiveTask(moduleId: string) {
+function hasActiveTask(moduleId) {
   const task = getModuleTask(moduleId)
   return Boolean(task && ['pending', 'running'].includes(task.status))
 }
 
-function getModuleRunningCount(moduleId: string) {
+function getModuleRunningCount(moduleId) {
   const task = getModuleTask(moduleId)
   if (!task || task.status !== 'running') return 0
   return Math.max(task.startedCount - task.doneCount, 0)
 }
 
-function getModulePendingCount(moduleId: string) {
+function getModulePendingCount(moduleId) {
   const task = getModuleTask(moduleId)
   if (!task) return 0
   return Math.max(task.count - task.startedCount, 0)
 }
 
-function isPreparingModule(moduleId: string) {
+function isPreparingModule(moduleId) {
   return Boolean(getModuleState(moduleId).preparing)
 }
 
-function getModuleImages(moduleId: string) {
+function getModuleImages(moduleId) {
   return getModuleState(moduleId).images
 }
 
-function getModuleDescription(moduleId: string) {
+function getModuleDescription(moduleId) {
   return getModuleState(moduleId).description
 }
 
-function getModuleConfirmationMaterials(module: AutomationModuleDefinition) {
+function getModuleConfirmationMaterials(module) {
   return convertAutomationResultsToConfirmationMaterials(module, getModuleImages(module.id))
 }
 
@@ -722,11 +701,11 @@ function emitSelectionChange(selectedIds = props.selectedImageIds) {
   emit('selection-change', buildSelectedConfirmationMaterials(selectedIds))
 }
 
-function isImageSelected(image: AutomationResultImage | null | undefined) {
+function isImageSelected(image) {
   return Boolean(image?.id && selectedImageIdSet.value.has(image.id))
 }
 
-function toggleImageSelection(module: AutomationModuleDefinition, image: AutomationResultImage) {
+function toggleImageSelection(module, image) {
   if (!isModuleSelectable(module) || !image?.id) return
 
   const nextSelectedIds = new Set(selectedImageIdSet.value)
@@ -739,12 +718,12 @@ function toggleImageSelection(module: AutomationModuleDefinition, image: Automat
   emitSelectionChange(Array.from(nextSelectedIds))
 }
 
-function areAllModuleImagesSelected(module: AutomationModuleDefinition) {
+function areAllModuleImagesSelected(module) {
   const materials = isModuleSelectable(module) ? getModuleConfirmationMaterials(module) : []
   return Boolean(materials.length && materials.every(material => selectedImageIdSet.value.has(material.id)))
 }
 
-function selectAllModuleImages(module: AutomationModuleDefinition) {
+function selectAllModuleImages(module) {
   if (!isModuleSelectable(module)) return
 
   const nextSelectedIds = new Set(selectedImageIdSet.value)
@@ -773,7 +752,7 @@ function syncSelectionWithAvailableImages() {
   }
 }
 
-function getStatusText(module: AutomationModuleDefinition) {
+function getStatusText(module) {
   const state = getModuleState(module.id)
   const task = getModuleTask(module.id)
 
@@ -788,7 +767,7 @@ function getStatusText(module: AutomationModuleDefinition) {
   return '待生成'
 }
 
-function getStatusType(module: AutomationModuleDefinition) {
+function getStatusType(module) {
   const state = getModuleState(module.id)
   const task = getModuleTask(module.id)
 
@@ -800,12 +779,12 @@ function getStatusType(module: AutomationModuleDefinition) {
   return 'info'
 }
 
-function getEmptyTitle(module: AutomationModuleDefinition) {
+function getEmptyTitle(module) {
   if (!isRunnableModule(module)) return '素材未就绪'
   return '等待生成'
 }
 
-function getEmptyDescription(module: AutomationModuleDefinition) {
+function getEmptyDescription(module) {
   if (!isRunnableModule(module)) {
     return `缺少依赖：${getMissingDependencyLabels(module).join('、')}`
   }
@@ -817,30 +796,30 @@ function getEmptyDescription(module: AutomationModuleDefinition) {
   return `点击生成后，该模块会消费 ${getDependencyText(module)} 的输出并生成 ${resolveGenerateCount(module)} 张图片。`
 }
 
-function getModuleGenerateActionText(module: AutomationModuleDefinition) {
+function getModuleGenerateActionText(module) {
   const existingCount = getModuleImages(module.id).length
   if (!existingCount) return '生成'
   if (module.generate?.continueGenerate !== false) return '继续生成'
   return module.generate?.resetOnRegenerate ? '重新生成' : '再次生成'
 }
 
-function canGenerateModule(module: AutomationModuleDefinition) {
+function canGenerateModule(module) {
   return !props.readonly
     && !hasActiveTask(module.id)
     && !isPreparingModule(module.id)
     && isRunnableModule(module)
 }
 
-function dedupeOssPaths(paths: Array<string | null | undefined>) {
-  return Array.from(new Set(paths.filter((path): path is string => Boolean(path))))
+function dedupeOssPaths(paths) {
+  return Array.from(new Set((Array.isArray(paths) ? paths : []).filter(Boolean)))
 }
 
-function getCachedReferenceAsset(moduleId: string, asset: WorkflowImageAsset) {
+function getCachedReferenceAsset(moduleId, asset) {
   const cache = getModuleState(moduleId).referenceAssetCache
   return cache[asset.id] || asset
 }
 
-async function prepareModuleRun(module: AutomationModuleDefinition) {
+async function prepareModuleRun(module) {
   const state = getModuleState(module.id)
   const missingLabels = getMissingDependencyLabels(module)
 
@@ -890,15 +869,10 @@ async function prepareModuleRun(module: AutomationModuleDefinition) {
   }
 }
 
-function buildResultImages(
-  module: AutomationModuleDefinition,
-  images: Array<Record<string, any>> = [],
-  description: string,
-  startVariantIndex: number,
-) {
+function buildResultImages(module, images = [], description, startVariantIndex) {
   const sourceKey = `workflow-automation:${module.id}`
 
-  return images.reduce<AutomationResultImage[]>((acc, image, index) => {
+  return images.reduce((acc, image, index) => {
     const variantIndex = startVariantIndex + index + 1
     const normalized = createOssWorkflowImageAsset({
       ...image,
@@ -925,14 +899,11 @@ function buildResultImages(
   }, [])
 }
 
-async function enqueueAutomationTask(
-  module: AutomationModuleDefinition,
-  options: { resetResults?: boolean } = {},
-) {
+async function enqueueAutomationTask(module, options = {}) {
   const state = getModuleState(module.id)
 
   if (hasActiveTask(module.id)) {
-    return { ok: false, reason: 'active' as const }
+    return { ok: false, reason: 'active' }
   }
 
   state.error = ''
@@ -941,7 +912,7 @@ async function enqueueAutomationTask(
   try {
     const prepared = await prepareModuleRun(module)
     if (!prepared) {
-      return { ok: false, reason: 'prepare' as const }
+      return { ok: false, reason: 'prepare' }
     }
 
     const nextRunId = state.runId + 1
@@ -972,7 +943,7 @@ async function enqueueAutomationTask(
 
     if (!enqueued) {
       state.error = '当前队列已满，请稍后再试。'
-      return { ok: false, reason: 'queue' as const }
+      return { ok: false, reason: 'queue' }
     }
 
     state.runId = nextRunId
@@ -981,7 +952,7 @@ async function enqueueAutomationTask(
       state.description = ''
     }
     state.taskId = queueStore.tasks[queueStore.tasks.length - 1]?.id || ''
-    return { ok: true as const }
+    return { ok: true }
   } finally {
     state.preparing = false
   }
@@ -1018,7 +989,7 @@ async function handleGenerateAll() {
   }
 }
 
-async function handleGenerateModule(module: AutomationModuleDefinition) {
+async function handleGenerateModule(module) {
   if (!canGenerateModule(module)) {
     if (!isRunnableModule(module)) {
       ElMessage.warning(`当前缺少：${getMissingDependencyLabels(module).join('、')}`)
@@ -1036,7 +1007,7 @@ async function handleGenerateModule(module: AutomationModuleDefinition) {
   }
 }
 
-function getModuleErrorText(module: AutomationModuleDefinition) {
+function getModuleErrorText(module) {
   const state = getModuleState(module.id)
   const task = getModuleTask(module.id)
 
@@ -1048,11 +1019,11 @@ function getModuleErrorText(module: AutomationModuleDefinition) {
   return ''
 }
 
-function normalizePreviewList(listRef: AutomationResultImage[] = []) {
+function normalizePreviewList(listRef = []) {
   return Array.isArray(listRef) ? listRef.filter(item => item?.url) : []
 }
 
-function openPreview(image: AutomationResultImage | null | undefined, listRef: AutomationResultImage[] = []) {
+function openPreview(image, listRef = []) {
   const list = normalizePreviewList(listRef)
   if (!image?.url || !list.length) return
   previewUrlList.value = list.map(item => item.url)
@@ -1060,11 +1031,11 @@ function openPreview(image: AutomationResultImage | null | undefined, listRef: A
   previewVisible.value = true
 }
 
-function downloadOne(image: AutomationResultImage) {
+function downloadOne(image) {
   downloadImage(image)
 }
 
-function removeModuleImage(moduleId: string, imageId: string) {
+function removeModuleImage(moduleId, imageId) {
   const state = getModuleState(moduleId)
   const index = state.images.findIndex(image => image.id === imageId)
   if (index !== -1) {
@@ -1077,11 +1048,11 @@ function removeModuleImage(moduleId: string, imageId: string) {
   }
 }
 
-function handleEditModule(module: AutomationModuleDefinition) {
+function handleEditModule(module) {
   emit('edit-module', module)
 }
 
-async function handleDeleteModule(module: AutomationModuleDefinition) {
+async function handleDeleteModule(module) {
   try {
     await ElMessageBox.confirm(
       `确认删除自动化模块「${module.title}」吗？删除后，将无法恢复。`,

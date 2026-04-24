@@ -347,7 +347,7 @@
   </el-dialog>
 </template>
 
-<script setup lang="ts">
+<script setup>
 import { computed, reactive, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
@@ -355,16 +355,6 @@ import {
   Delete,
 } from '@element-plus/icons-vue'
 import WorkflowRichTextEditor from './workflow-rich-text-editor.vue'
-import type {
-  AutomationModuleDefinition,
-  BindingDefinition,
-  ModuleFormDefinition,
-  ModuleOutputDefinition,
-  PreflightModuleDefinition,
-  PromptDefinition,
-  WorkflowModuleDefinition,
-  WorkflowModuleType,
-} from '../types/workflow'
 import {
   buildMentionItemsFromBindings,
   buildMentionItemsFromFormFields,
@@ -372,59 +362,26 @@ import {
 
 defineOptions({ name: 'WorkflowAddModuleDialog' })
 
-type PreflightFieldType = 'image' | 'number' | 'text'
-type PreflightOutputType = 'image' | 'text'
-
-interface PreflightFieldDraft {
-  clientId: string
-  type: PreflightFieldType
-  key: string
-  label: string
-  maxItems: number
-}
-
-interface PreflightDialogState {
-  title: string
-  dependencyIds: string[]
-  prompt: string
-  fields: PreflightFieldDraft[]
-  outputType: PreflightOutputType
-  textOutputDefault: string
-  supportsGeneration: boolean
-  allowManualUpload: boolean
-  aspectRatio: string
-  resolution: string
-  count: number
-}
-
-interface AutomationDialogState {
-  title: string
-  dependencyIds: string[]
-  prompt: string
-  aspectRatio: string
-  resolution: string
-  count: number
-}
-
-interface PreflightDependencyOption {
-  id: string
-  label: string
-}
-
-const props = withDefaults(defineProps<{
-  modelValue: boolean
-  moduleType: WorkflowModuleType
-  modules: WorkflowModuleDefinition[]
-  editingModule?: WorkflowModuleDefinition | null
-}>(), {
-  moduleType: 'preflight',
-  editingModule: null,
+const props = defineProps({
+  modelValue: {
+    type: Boolean,
+    default: false,
+  },
+  moduleType: {
+    type: String,
+    default: 'preflight',
+  },
+  modules: {
+    type: Array,
+    default: () => [],
+  },
+  editingModule: {
+    type: Object,
+    default: null,
+  },
 })
 
-const emit = defineEmits<{
-  (event: 'update:modelValue', value: boolean): void
-  (event: 'submit', module: WorkflowModuleDefinition): void
-}>()
+const emit = defineEmits(['update:modelValue', 'submit'])
 
 const aspectRatioOptions = ['1:1', '3:4', '4:3', '9:16', '16:9']
 const resolutionOptions = ['1K', '2K', '4K']
@@ -433,14 +390,14 @@ const DEFAULT_AUTOMATION_RESET_ON_REGENERATE = false
 const DEFAULT_AUTOMATION_SELECTABLE = true
 const DEFAULT_AUTOMATION_INCLUDE_IN_FINAL_CONFIRMATION = true
 
-const preflightFieldTypeLabelMap: Record<PreflightFieldType, string> = {
+const preflightFieldTypeLabelMap = {
   image: '图片',
   number: '数字',
   text: '文本',
 }
 
-const preflightForm = reactive<PreflightDialogState>(createEmptyPreflightDialogState())
-const automationForm = reactive<AutomationDialogState>(createEmptyAutomationDialogState())
+const preflightForm = reactive(createEmptyPreflightDialogState())
+const automationForm = reactive(createEmptyAutomationDialogState())
 
 const dialogVisible = computed({
   get: () => props.modelValue,
@@ -470,9 +427,9 @@ const preflightModules = computed(() =>
     .sort((left, right) => left.order - right.order),
 )
 
-const preflightDependencyOptions = computed<PreflightDependencyOption[]>(() => {
+const preflightDependencyOptions = computed(() => {
   const currentEditingModuleId = editingPreflightModule.value?.id || ''
-  const optionMap = new Map<string, PreflightDependencyOption>()
+  const optionMap = new Map()
 
   preflightModules.value
     .filter(module => module.id !== currentEditingModuleId)
@@ -496,8 +453,8 @@ const preflightDependencyOptions = computed<PreflightDependencyOption[]>(() => {
   return Array.from(optionMap.values())
 })
 
-const automationDependencyOptions = computed<PreflightDependencyOption[]>(() => {
-  const optionMap = new Map<string, PreflightDependencyOption>()
+const automationDependencyOptions = computed(() => {
+  const optionMap = new Map()
 
   preflightModules.value.forEach(module => {
     optionMap.set(module.id, {
@@ -518,22 +475,20 @@ const automationDependencyOptions = computed<PreflightDependencyOption[]>(() => 
   return Array.from(optionMap.values())
 })
 
-const preflightPromptMentionItems = computed(() =>
-  [
-    ...buildMentionItemsFromBindings(buildPreflightBindings(), props.modules),
-    ...buildMentionItemsFromFormFields(buildPreflightFieldMentionDefinitions()),
-  ],
-)
+const preflightPromptMentionItems = computed(() => [
+  ...buildMentionItemsFromBindings(buildPreflightBindings(), props.modules),
+  ...buildMentionItemsFromFormFields(buildPreflightFieldMentionDefinitions()),
+])
 
 const automationPromptMentionItems = computed(() =>
   buildMentionItemsFromBindings(buildAutomationBindings(), props.modules),
 )
 
-function isPreflightModule(module: WorkflowModuleDefinition): module is PreflightModuleDefinition {
+function isPreflightModule(module) {
   return module.type === 'preflight'
 }
 
-function isAutomationModule(module: WorkflowModuleDefinition): module is AutomationModuleDefinition {
+function isAutomationModule(module) {
   return module.type === 'automation'
 }
 
@@ -565,7 +520,7 @@ function handleConfirm() {
   dialogVisible.value = false
 }
 
-function addPreflightField(type: PreflightFieldType) {
+function addPreflightField(type) {
   const generatedKey = createModuleId()
   preflightForm.fields.push({
     clientId: generatedKey,
@@ -576,7 +531,7 @@ function addPreflightField(type: PreflightFieldType) {
   })
 }
 
-function movePreflightField(index: number, step: -1 | 1) {
+function movePreflightField(index, step) {
   const targetIndex = index + step
   if (targetIndex < 0 || targetIndex >= preflightForm.fields.length) return
 
@@ -584,14 +539,14 @@ function movePreflightField(index: number, step: -1 | 1) {
   preflightForm.fields.splice(targetIndex, 0, targetField)
 }
 
-function removePreflightField(clientId: string) {
+function removePreflightField(clientId) {
   const index = preflightForm.fields.findIndex(field => field.clientId === clientId)
   if (index < 0) return
 
   preflightForm.fields.splice(index, 1)
 }
 
-function buildPreflightModuleDefinition(): PreflightModuleDefinition {
+function buildPreflightModuleDefinition() {
   const baseModule = editingPreflightModule.value
   const output = buildPreflightOutputDefinition()
   const prompt = buildPreflightPromptDefinition()
@@ -618,7 +573,7 @@ function buildPreflightModuleDefinition(): PreflightModuleDefinition {
   }
 }
 
-function buildPreflightPromptDefinition(): PromptDefinition | undefined {
+function buildPreflightPromptDefinition() {
   const template = preflightForm.prompt.trim()
   if (!template) return undefined
 
@@ -628,7 +583,7 @@ function buildPreflightPromptDefinition(): PromptDefinition | undefined {
   }
 }
 
-function buildPreflightBindings(): BindingDefinition[] {
+function buildPreflightBindings() {
   const moduleMap = new Map(preflightModules.value.map(module => [module.id, module]))
   const preservedBindingMap = new Map(
     (editingPreflightModule.value?.bindings || []).map(binding => [binding.sourceModuleId, binding]),
@@ -662,7 +617,7 @@ function buildPreflightBindings(): BindingDefinition[] {
   })
 }
 
-function buildBindingKey(module: PreflightModuleDefinition, index: number) {
+function buildBindingKey(module, index) {
   return `${sanitizeIdentifier(module.title || module.id)}_${index + 1}`
 }
 
@@ -678,7 +633,7 @@ function buildPreflightFieldMentionDefinitions() {
     .filter(field => field.bindKey)
 }
 
-function resolveDraftFieldFormType(field: PreflightFieldDraft): ModuleFormDefinition['type'] {
+function resolveDraftFieldFormType(field) {
   if (field.type === 'image') {
     return Math.max(1, Number(field.maxItems) || 1) > 1
       ? 'image_list_upload'
@@ -689,7 +644,7 @@ function resolveDraftFieldFormType(field: PreflightFieldDraft): ModuleFormDefini
   return 'text_input'
 }
 
-function resolveDraftFieldValueType(field: PreflightFieldDraft): ModuleFormDefinition['valueType'] {
+function resolveDraftFieldValueType(field) {
   if (field.type === 'image') {
     return Math.max(1, Number(field.maxItems) || 1) > 1
       ? 'image_list'
@@ -710,7 +665,7 @@ function buildPreflightFormDefinitions() {
   return forms
 }
 
-function buildPreflightFieldDefinition(field: PreflightFieldDraft): ModuleFormDefinition {
+function buildPreflightFieldDefinition(field) {
   const label = field.label.trim()
   const bindKey = field.key.trim()
 
@@ -751,7 +706,7 @@ function buildPreflightFieldDefinition(field: PreflightFieldDraft): ModuleFormDe
   }
 }
 
-function buildTextOutputFieldDefinition(): ModuleFormDefinition {
+function buildTextOutputFieldDefinition() {
   return {
     id: createModuleId(),
     type: 'textarea',
@@ -765,7 +720,7 @@ function buildTextOutputFieldDefinition(): ModuleFormDefinition {
   }
 }
 
-function buildPreflightOutputDefinition(): ModuleOutputDefinition {
+function buildPreflightOutputDefinition() {
   if (preflightForm.outputType === 'text') {
     return {
       valueType: 'text',
@@ -788,7 +743,7 @@ function buildPreflightOutputDefinition(): ModuleOutputDefinition {
   }
 }
 
-function buildAutomationModuleDefinition(): AutomationModuleDefinition {
+function buildAutomationModuleDefinition() {
   const baseModule = editingAutomationModule.value
 
   return {
@@ -814,14 +769,14 @@ function buildAutomationModuleDefinition(): AutomationModuleDefinition {
   }
 }
 
-function buildAutomationPromptDefinition(): PromptDefinition {
+function buildAutomationPromptDefinition() {
   return {
     template: automationForm.prompt.trim(),
     appendPrompt: false,
   }
 }
 
-function buildAutomationBindings(): BindingDefinition[] {
+function buildAutomationBindings() {
   const moduleMap = new Map(preflightModules.value.map(module => [module.id, module]))
   const preservedBindingMap = new Map(
     (editingAutomationModule.value?.bindings || []).map(binding => [binding.sourceModuleId, binding]),
@@ -915,7 +870,7 @@ function validateAutomationForm() {
   return ''
 }
 
-function getNextModuleOrder(type: WorkflowModuleType) {
+function getNextModuleOrder(type) {
   const orders = props.modules
     .filter(module => module.type === type)
     .map(module => Number(module.order) || 0)
@@ -923,7 +878,7 @@ function getNextModuleOrder(type: WorkflowModuleType) {
   return (orders.length ? Math.max(...orders) : 0) + 1
 }
 
-function createEmptyPreflightDialogState(): PreflightDialogState {
+function createEmptyPreflightDialogState() {
   return {
     title: '',
     dependencyIds: [],
@@ -939,7 +894,7 @@ function createEmptyPreflightDialogState(): PreflightDialogState {
   }
 }
 
-function createEmptyAutomationDialogState(): AutomationDialogState {
+function createEmptyAutomationDialogState() {
   return {
     title: '',
     dependencyIds: [],
@@ -955,7 +910,7 @@ function resetForm() {
   applyAutomationDialogState(createEmptyAutomationDialogState())
 }
 
-function applyPreflightDialogState(nextState: PreflightDialogState) {
+function applyPreflightDialogState(nextState) {
   preflightForm.title = nextState.title
   preflightForm.dependencyIds = [...nextState.dependencyIds]
   preflightForm.prompt = nextState.prompt
@@ -969,7 +924,7 @@ function applyPreflightDialogState(nextState: PreflightDialogState) {
   preflightForm.count = nextState.count
 }
 
-function applyAutomationDialogState(nextState: AutomationDialogState) {
+function applyAutomationDialogState(nextState) {
   automationForm.title = nextState.title
   automationForm.dependencyIds = [...nextState.dependencyIds]
   automationForm.prompt = nextState.prompt
@@ -978,7 +933,7 @@ function applyAutomationDialogState(nextState: AutomationDialogState) {
   automationForm.count = nextState.count
 }
 
-function createPreflightDialogStateFromModule(module: PreflightModuleDefinition): PreflightDialogState {
+function createPreflightDialogStateFromModule(module) {
   const textOutputField = module.forms.find(isTextOutputField)
 
   return {
@@ -1004,7 +959,7 @@ function createPreflightDialogStateFromModule(module: PreflightModuleDefinition)
   }
 }
 
-function createAutomationDialogStateFromModule(module: AutomationModuleDefinition): AutomationDialogState {
+function createAutomationDialogStateFromModule(module) {
   return {
     title: module.title || '',
     dependencyIds: Array.from(new Set(module.bindings.map(binding => binding.sourceModuleId).filter(Boolean))),
@@ -1015,17 +970,17 @@ function createAutomationDialogStateFromModule(module: AutomationModuleDefinitio
   }
 }
 
-function isTextOutputField(field: ModuleFormDefinition) {
+function isTextOutputField(field) {
   return field.type === 'textarea' && field.bindKey === 'output_text'
 }
 
-function resolvePreflightFieldType(field: ModuleFormDefinition): PreflightFieldType {
+function resolvePreflightFieldType(field) {
   if (field.type === 'image_upload' || field.type === 'image_list_upload') return 'image'
   if (field.type === 'number_input') return 'number'
   return 'text'
 }
 
-function getDraftFieldMaxItems(field: ModuleFormDefinition) {
+function getDraftFieldMaxItems(field) {
   if (field.type === 'image_list_upload') {
     return Math.max(1, Number(field.maxItems) || 1)
   }
@@ -1037,7 +992,7 @@ function createModuleId() {
   return crypto.randomUUID()
 }
 
-function sanitizeIdentifier(value: string) {
+function sanitizeIdentifier(value) {
   return String(value || '')
     .trim()
     .toLowerCase()
@@ -1055,7 +1010,7 @@ watch(
 )
 
 watch(
-  () => [props.modelValue, props.moduleType, props.editingModule] as const,
+  () => [props.modelValue, props.moduleType, props.editingModule],
   ([visible]) => {
     if (!visible) return
 

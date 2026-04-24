@@ -16,16 +16,13 @@
   </div>
 </template>
 
-<script setup lang="ts">
+<script setup>
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { EditorContent, VueRenderer, useEditor } from '@tiptap/vue-3'
-import type { Editor } from '@tiptap/core'
 import Mention from '@tiptap/extension-mention'
-import type { SuggestionKeyDownProps, SuggestionProps } from '@tiptap/suggestion'
 import StarterKit from '@tiptap/starter-kit'
 
 import WorkflowRichTextMentionList from './workflow-rich-text-mention-list.vue'
-import type { WorkflowMentionItem } from './workflow-rich-text-utils'
 import {
   buildRichTextDocumentFromTemplate,
   serializeRichTextDocumentToTemplate,
@@ -33,28 +30,35 @@ import {
 
 defineOptions({ name: 'WorkflowRichTextEditor' })
 
-const props = withDefaults(defineProps<{
-  modelValue?: string
-  mentionItems?: WorkflowMentionItem[]
-  placeholder?: string
-  readonly?: boolean
-  rows?: number
-}>(), {
-  modelValue: '',
-  mentionItems: () => [],
-  placeholder: '',
-  readonly: false,
-  rows: 4,
+const props = defineProps({
+  modelValue: {
+    type: String,
+    default: '',
+  },
+  mentionItems: {
+    type: Array,
+    default: () => [],
+  },
+  placeholder: {
+    type: String,
+    default: '',
+  },
+  readonly: {
+    type: Boolean,
+    default: false,
+  },
+  rows: {
+    type: Number,
+    default: 4,
+  },
 })
 
-const emit = defineEmits<{
-  (event: 'update:modelValue', value: string): void
-}>()
+const emit = defineEmits(['update:modelValue'])
 
 const isFocused = ref(false)
 const applyingExternalUpdate = ref(false)
-let suggestionPopupElement: HTMLDivElement | null = null
-let suggestionRenderer: VueRenderer | null = null
+let suggestionPopupElement = null
+let suggestionRenderer = null
 let popupRafId = 0
 
 const isEditable = computed(() => !props.readonly)
@@ -65,7 +69,7 @@ const mentionItemsSignature = computed(() =>
 )
 
 const editorStyle = computed(() => ({
-  '--workflow-rich-text-min-height': `${Math.max(props.rows, 2) * 24 + 18}px`,
+  '--workflow-rich-text-min-height': `${Math.max(Number(props.rows) || 4, 2) * 24 + 18}px`,
 }))
 
 const editor = useEditor({
@@ -112,7 +116,7 @@ const editor = useEditor({
                 return true
               }
 
-              const mentionList = suggestionRenderer?.ref as MentionListInstance | undefined
+              const mentionList = suggestionRenderer?.ref
               return mentionList?.onKeyDown?.({ event: suggestionProps.event }) ?? false
             },
             onExit: () => {
@@ -161,7 +165,7 @@ watch(isEditable, value => {
 })
 
 watch(
-  () => [props.modelValue, mentionItemsSignature.value] as const,
+  () => [props.modelValue, mentionItemsSignature.value],
   () => {
     const currentEditor = editor.value
     if (!currentEditor) return
@@ -185,7 +189,7 @@ onBeforeUnmount(() => {
   destroySuggestionPopup()
 })
 
-function mountSuggestionPopup(suggestionProps: SuggestionRenderProps) {
+function mountSuggestionPopup(suggestionProps) {
   destroySuggestionPopup()
 
   suggestionRenderer = new VueRenderer(WorkflowRichTextMentionList, {
@@ -208,7 +212,7 @@ function mountSuggestionPopup(suggestionProps: SuggestionRenderProps) {
   updatePopupPosition(suggestionProps.clientRect)
 }
 
-function updateSuggestionPopup(suggestionProps: SuggestionRenderProps) {
+function updateSuggestionPopup(suggestionProps) {
   suggestionRenderer?.updateProps(buildSuggestionRendererProps(suggestionProps))
   updatePopupPosition(suggestionProps.clientRect)
 }
@@ -229,7 +233,7 @@ function destroySuggestionPopup() {
   suggestionPopupElement = null
 }
 
-function updatePopupPosition(clientRect: SuggestionClientRect) {
+function updatePopupPosition(clientRect) {
   if (!suggestionPopupElement) return
 
   const rect = resolveClientRect(clientRect)
@@ -251,17 +255,17 @@ function updatePopupPosition(clientRect: SuggestionClientRect) {
   })
 }
 
-function buildSuggestionRendererProps(suggestionProps: SuggestionRenderProps) {
+function buildSuggestionRendererProps(suggestionProps) {
   return {
     items: suggestionProps.items,
-    command: (item: WorkflowMentionItem) => suggestionProps.command({
+    command: item => suggestionProps.command({
       id: item.id,
       label: item.label,
     }),
   }
 }
 
-function filterMentionItems(query: string, mentionItems: WorkflowMentionItem[]) {
+function filterMentionItems(query, mentionItems = []) {
   const normalizedQuery = String(query || '').trim().toLowerCase()
   if (!normalizedQuery) {
     return mentionItems.slice(0, 8)
@@ -282,24 +286,12 @@ function filterMentionItems(query: string, mentionItems: WorkflowMentionItem[]) 
     .slice(0, 8)
 }
 
-function resolveClientRect(clientRect: SuggestionClientRect) {
+function resolveClientRect(clientRect) {
   if (typeof clientRect === 'function') {
     return clientRect()
   }
 
   return clientRect || null
-}
-
-type SuggestionClientRect = DOMRect | (() => DOMRect | null) | null | undefined
-type MentionSuggestionProps = SuggestionProps<WorkflowMentionItem, Record<string, unknown>>
-
-interface SuggestionRenderProps extends Omit<MentionSuggestionProps, 'clientRect'> {
-  editor: Editor
-  clientRect?: SuggestionClientRect
-}
-
-interface MentionListInstance {
-  onKeyDown?: (props: Pick<SuggestionKeyDownProps, 'event'>) => boolean
 }
 </script>
 
