@@ -35,7 +35,7 @@
               plain
               @click="handlePreviewRuntime"
             >
-              运行时预览
+              运行模板
             </el-button>
             <el-button type="primary" :loading="isSaving" @click="handleSaveWorkflow">
               {{ currentTemplateId ? '更新模板' : '保存模板' }}

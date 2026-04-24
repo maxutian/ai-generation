@@ -53,11 +53,23 @@
           >
             <img :src="getModuleOutputPreview(module)?.url" loading="lazy" />
             <div
-              v-if="hasSelectedModuleOutputImages(module)"
+              v-if="!props.readonly"
               class="workflow-detail-selected-preview-overlay"
-              aria-hidden="true"
             >
-              <div class="workflow-detail-selected-preview-add">+</div>
+              <button
+                type="button"
+                class="workflow-detail-selected-preview-action"
+                @click.stop="handleAddModuleOutputsToConfirmation(module)"
+              >
+                <el-icon><Plus /></el-icon>
+              </button>
+              <button
+                type="button"
+                class="workflow-detail-selected-preview-action workflow-detail-selected-preview-action--danger"
+                @click.stop="removeModulePreviewImage(module)"
+              >
+                <el-icon><Delete /></el-icon>
+              </button>
             </div>
             <div
               v-if="getModuleOutputExtraCount(module) > 0"
@@ -65,6 +77,15 @@
             >
               +{{ getModuleOutputExtraCount(module) }}
             </div>
+          </div>
+
+          <div
+            v-else-if="hasModulePendingSelection(module)"
+            class="workflow-detail-selected-preview workflow-detail-selected-preview--empty workflow-detail-selected-preview--pending"
+          >
+            <el-icon><Picture /></el-icon>
+            <span>待选择</span>
+            <span class="workflow-detail-selected-upload-hint">请在下方结果区手动选择</span>
           </div>
 
           <el-upload
@@ -278,15 +299,96 @@
             </div>
           </div>
 
-          <WorkflowRichTextEditor
-            :model-value="getFieldTextValue(activeModule.id, activeTextOutputField)"
-            :mention-items="activeModuleMentionItems"
-            :readonly="props.readonly"
+          <el-input
+            v-model="activeModuleState.values[activeTextOutputField.bindKey]"
+            type="textarea"
             :rows="5"
+            :disabled="props.readonly"
             :placeholder="activeTextOutputField.placeholder || `请输入${activeTextOutputField.label}`"
-            @update:model-value="setFieldTextValue(activeModule.id, activeTextOutputField, $event)"
           />
         </article>
+
+        <div
+          v-if="showActiveResultGrid || showActiveUnsupportedGenerationHint"
+          class="workflow-module-result-section"
+        >
+          <div class="workflow-module-result-head">
+            <div class="workflow-module-result-title">
+              结果区
+            </div>
+          </div>
+
+          <div
+            v-if="showActiveUnsupportedGenerationHint"
+            class="workflow-module-result-hint"
+          >
+            当前模块不支持手动生成结果图
+          </div>
+
+          <div
+            v-if="showActiveResultGrid"
+            class="workflow-module-result-grid"
+          >
+            <div
+              v-for="(image, index) in getModuleOutputImages(activeModule)"
+              :key="image.id"
+              class="workflow-module-result-card"
+              :class="{ 'workflow-module-result-card--selected': isOutputImageSelected(activeModule, image.id) }"
+            >
+              <div
+                class="workflow-module-result-wrap"
+                @click="openImagePreview(getModuleOutputImages(activeModule), image.id)"
+              >
+                <img :src="image.url" :alt="image.name || image.description || activeModule.title" loading="lazy" />
+                <div class="workflow-module-result-badge">
+                  方案 {{ image.variantIndex ?? index + 1 }}
+                </div>
+                <div class="workflow-module-result-overlay">
+                  <div class="workflow-module-result-actions">
+                    <button
+                      v-if="activeModule.output.selectionMode !== 'none'"
+                      type="button"
+                      class="workflow-module-result-action"
+                      :class="{ 'workflow-module-result-action--active': isOutputImageSelected(activeModule, image.id) }"
+                      @click.stop="toggleOutputImageSelection(activeModule, image.id)"
+                    >
+                      {{ getOutputSelectionActionText(activeModule, image.id) }}
+                    </button>
+                    <button
+                      type="button"
+                      class="workflow-module-result-action"
+                      @click.stop="openImagePreview(getModuleOutputImages(activeModule), image.id)"
+                    >
+                      查看
+                    </button>
+                    <button
+                      v-if="!props.readonly"
+                      type="button"
+                      class="workflow-module-result-action workflow-module-result-action--danger"
+                      @click.stop="removeOutputImage(activeModule, image.id)"
+                    >
+                      删除
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div
+              v-for="i in getModuleRemainingLoadingCount(activeModule)"
+              :key="`workflow-result-loading-${activeModule.id}-${i}`"
+              class="workflow-module-result-card workflow-module-result-card--loading"
+            >
+              <div class="workflow-module-result-skeleton">
+                <div class="workflow-module-result-spinner">
+                  <div class="workflow-module-result-spinner-ring"></div>
+                  <el-icon class="workflow-module-result-spinner-icon"><Picture /></el-icon>
+                </div>
+                <p class="workflow-module-result-skeleton-text">生成中...</p>
+              </div>
+            </div>
+          </div>
+        </div>
 
         <div
           v-if="showActiveGenerateAction"
@@ -296,6 +398,7 @@
             type="primary"
             plain
             class="workflow-module-generate-btn"
+            :loading="Boolean(activeModuleState?.generating)"
             :disabled="isActiveGenerateDisabled"
             @click="handleGenerateModule(activeModule)"
           >
@@ -342,18 +445,22 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import type { UploadFile } from 'element-plus'
 import {
   Close,
-  Picture,
-  Edit,
   Delete,
+  Edit,
+  Picture,
+  Plus,
 } from '@element-plus/icons-vue'
+import { generateMultiple } from '@/api/imageStudio'
+import { useAuthStore } from '@/store/auth'
 import WorkflowRichTextEditor from './workflow-rich-text-editor.vue'
 import type {
   BindingDefinition,
   ModuleFormDefinition,
   PreflightModuleDefinition,
+  WorkflowConfirmationMaterial,
   WorkflowImageAsset,
-  WorkflowPreflightRuntimeState,
   WorkflowModuleDefinition,
+  WorkflowPreflightRuntimeState,
 } from '../types/workflow'
 import {
   buildMentionItemsFromBindings,
@@ -361,10 +468,14 @@ import {
   renderBindingTemplateAsPlainText,
 } from './workflow-rich-text-utils'
 import {
-  createDemoWorkflowImageAsset,
+  buildWorkflowConfirmationMaterial,
   createLocalWorkflowImageAsset,
+  createOssWorkflowImageAsset,
+  ensureWorkflowImageAssetOnOss,
+  ensureWorkflowImageAssetsOnOss,
   getResolvedBindingValueCount,
   normalizeWorkflowImageAssetList,
+  renderWorkflowPromptTemplate,
   resolveBindingRuntimeValue,
 } from '../workflow-runtime-utils'
 
@@ -374,18 +485,24 @@ interface ModuleRuntimeState {
   values: Record<string, unknown>
   outputImages: WorkflowImageAsset[]
   selectedOutputImageIds: string[]
+  generating: boolean
+  successCount: number
+  generateTarget: number
 }
 
 const props = withDefaults(defineProps<{
   modules: WorkflowModuleDefinition[]
+  model?: string
   readonly?: boolean
 }>(), {
+  model: '',
   readonly: true,
 })
 
 const emit = defineEmits<{
   (event: 'edit-module', module: PreflightModuleDefinition): void
   (event: 'delete-module', module: PreflightModuleDefinition): void
+  (event: 'add-to-confirmation', materials: WorkflowConfirmationMaterial[]): void
   (event: 'runtime-state-change', state: WorkflowPreflightRuntimeState): void
 }>()
 
@@ -394,6 +511,7 @@ const previewVisible = ref(false)
 const previewUrlList = ref<string[]>([])
 const previewIndex = ref(0)
 const moduleStates = reactive<Record<string, ModuleRuntimeState>>({})
+const authStore = useAuthStore()
 
 const preflightModules = computed(() =>
   props.modules
@@ -427,9 +545,37 @@ const showActiveGenerateAction = computed(() =>
   ),
 )
 
+const showActiveResultGrid = computed(() =>
+  Boolean(
+    activeModule.value
+    && activeModule.value.output.valueType !== 'text'
+    && (
+      Boolean(activeModuleState.value?.generating)
+      || getModuleOutputImages(activeModule.value).length
+    ),
+  ),
+)
+
+const showActiveUnsupportedGenerationHint = computed(() =>
+  Boolean(
+    activeModule.value
+    && activeModule.value.output.valueType !== 'text'
+    && activeModule.value.output.supportsGeneration === false,
+  ),
+)
+
 const activeGenerateButtonText = computed(() => {
   if (!activeModule.value) return ''
+  if (activeModuleState.value?.generating) {
+    return `生成中 ${activeModuleState.value.successCount} / ${activeModuleState.value.generateTarget || resolveOutputMaxItems(activeModule.value)}`
+  }
   return `生成${resolveOutputMaxItems(activeModule.value)}张图片`
+})
+
+const activeResultSectionTitle = computed(() => {
+  if (!activeModule.value) return ''
+  if (activeModule.value.output.selectionMode === 'none') return '生成结果'
+  return `${getOutputSelectionModeLabel(activeModule.value)} · 待手动选择`
 })
 
 const activeModuleDependencyLabels = computed(() =>
@@ -471,7 +617,7 @@ const canActiveModuleGenerate = computed(() =>
 )
 
 const isActiveGenerateDisabled = computed(() =>
-  props.readonly || !canActiveModuleGenerate.value,
+  props.readonly || !canActiveModuleGenerate.value || Boolean(activeModuleState.value?.generating),
 )
 
 watch(
@@ -525,6 +671,9 @@ function syncModuleStates(modules: PreflightModuleDefinition[]) {
         values: nextValues,
         outputImages: [],
         selectedOutputImageIds: [],
+        generating: false,
+        successCount: 0,
+        generateTarget: 0,
       }
       return
     }
@@ -599,6 +748,9 @@ function getModuleState(moduleId: string) {
       values: {},
       outputImages: [],
       selectedOutputImageIds: [],
+      generating: false,
+      successCount: 0,
+      generateTarget: 0,
     }
   }
 
@@ -679,8 +831,11 @@ function getModuleSelectedOutputImages(module: PreflightModuleDefinition) {
 }
 
 function getModulePreviewImages(module: PreflightModuleDefinition) {
-  const selectedImages = getModuleSelectedOutputImages(module)
-  return selectedImages.length ? selectedImages : getModuleOutputImages(module)
+  if (module.output.selectionMode === 'none') {
+    return getModuleOutputImages(module)
+  }
+
+  return getModuleSelectedOutputImages(module)
 }
 
 function getModuleOutputPreview(module: PreflightModuleDefinition) {
@@ -693,6 +848,30 @@ function getModuleOutputExtraCount(module: PreflightModuleDefinition) {
 
 function hasSelectedModuleOutputImages(module: PreflightModuleDefinition) {
   return getModuleSelectedOutputImages(module).length > 0
+}
+
+function hasModulePendingSelection(module: PreflightModuleDefinition) {
+  return module.output.selectionMode !== 'none'
+    && getModuleOutputImages(module).length > 0
+    && !hasSelectedModuleOutputImages(module)
+}
+
+function getModuleConfirmationMaterials(module: PreflightModuleDefinition) {
+  const sourceKey = `workflow-preflight:${module.id}`
+
+  return getModulePreviewImages(module).reduce<WorkflowConfirmationMaterial[]>((acc, image, index) => {
+    const material = buildWorkflowConfirmationMaterial(image, {
+      sourceKey,
+      sourceTitle: module.title,
+      variantIndex: image.variantIndex ?? index + 1,
+    })
+
+    if (material) {
+      acc.push(material)
+    }
+
+    return acc
+  }, [])
 }
 
 function normalizePreviewImageList(value: unknown) {
@@ -734,7 +913,18 @@ function canAppendOutputImages(module: PreflightModuleDefinition) {
     && getModuleOutputImages(module).length < resolveOutputMaxItems(module)
 }
 
-function syncOutputSelection(module: PreflightModuleDefinition, state = getModuleState(module.id)) {
+function getModuleRemainingLoadingCount(module: PreflightModuleDefinition) {
+  const state = getModuleState(module.id)
+  if (!state.generating) return 0
+  return Math.max((state.generateTarget || resolveOutputMaxItems(module)) - state.successCount, 0)
+}
+
+function syncOutputSelection(
+  module: PreflightModuleDefinition,
+  state = getModuleState(module.id),
+  options: { autoSelectFirst?: boolean } = {},
+) {
+  const autoSelectFirst = Boolean(options.autoSelectFirst)
   const availableIds = new Set(state.outputImages.map(image => image.id))
   const currentSelectedIds = state.selectedOutputImageIds.filter(id => availableIds.has(id))
 
@@ -749,7 +939,9 @@ function syncOutputSelection(module: PreflightModuleDefinition, state = getModul
       return
     }
 
-    state.selectedOutputImageIds = state.outputImages[0] ? [state.outputImages[0].id] : []
+    state.selectedOutputImageIds = autoSelectFirst && state.outputImages[0]
+      ? [state.outputImages[0].id]
+      : []
     return
   }
 
@@ -814,7 +1006,7 @@ function buildModuleCardMeta(module: PreflightModuleDefinition) {
   return dependencyText
 }
 
-function handleFieldImageUpload(moduleId: string, field: ModuleFormDefinition, file: UploadFile) {
+async function handleFieldImageUpload(moduleId: string, field: ModuleFormDefinition, file: UploadFile) {
   const rawFile = file.raw
   if (!rawFile || !isImageField(field)) return
 
@@ -827,15 +1019,19 @@ function handleFieldImageUpload(moduleId: string, field: ModuleFormDefinition, f
     return
   }
 
-  const nextImage = createPreviewImage(rawFile)
+  try {
+    const nextImage = await createUploadedPreviewImage(rawFile)
 
-  if (!isMultiImageField(field)) {
-    currentList.forEach(revokePreviewImage)
-    state.values[field.bindKey] = [nextImage]
-    return
+    if (!isMultiImageField(field)) {
+      currentList.forEach(revokePreviewImage)
+      state.values[field.bindKey] = [nextImage]
+      return
+    }
+
+    state.values[field.bindKey] = [...currentList, nextImage].slice(0, maxItems)
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '图片上传失败，请稍后重试')
   }
-
-  state.values[field.bindKey] = [...currentList, nextImage].slice(0, maxItems)
 }
 
 function removeFieldImage(moduleId: string, field: ModuleFormDefinition, imageId: string) {
@@ -850,7 +1046,7 @@ function removeFieldImage(moduleId: string, field: ModuleFormDefinition, imageId
   state.values[field.bindKey] = currentList.filter(item => item.id !== imageId)
 }
 
-function handleOutputImageUpload(module: PreflightModuleDefinition, file: UploadFile) {
+async function handleOutputImageUpload(module: PreflightModuleDefinition, file: UploadFile) {
   const rawFile = file.raw
   if (!rawFile) return
 
@@ -862,8 +1058,13 @@ function handleOutputImageUpload(module: PreflightModuleDefinition, file: Upload
     return
   }
 
-  state.outputImages = [...state.outputImages, createPreviewImage(rawFile)].slice(0, maxItems)
-  syncOutputSelection(module, state)
+  try {
+    const nextImage = await createUploadedPreviewImage(rawFile)
+    state.outputImages = [...state.outputImages, nextImage].slice(0, maxItems)
+    syncOutputSelection(module, state, { autoSelectFirst: true })
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '结果图上传失败，请稍后重试')
+  }
 }
 
 function removeOutputImage(module: PreflightModuleDefinition, imageId: string) {
@@ -878,7 +1079,55 @@ function removeOutputImage(module: PreflightModuleDefinition, imageId: string) {
   syncOutputSelection(module, state)
 }
 
-function handleGenerateModule(module: PreflightModuleDefinition) {
+function removeModulePreviewImage(module: PreflightModuleDefinition) {
+  const previewImage = getModuleOutputPreview(module)
+  if (!previewImage?.id) return
+
+  removeOutputImage(module, previewImage.id)
+}
+
+function handleAddModuleOutputsToConfirmation(module: PreflightModuleDefinition) {
+  const materials = getModuleConfirmationMaterials(module)
+  if (!materials.length) return
+
+  emit('add-to-confirmation', materials)
+}
+
+function dedupeOssPaths(paths: Array<string | null | undefined>) {
+  return Array.from(new Set(paths.filter((path): path is string => Boolean(path))))
+}
+
+function buildGeneratedOutputImages(
+  module: PreflightModuleDefinition,
+  images: Array<Record<string, any>> = [],
+  description: string,
+  startVariantIndex: number,
+) {
+  const sourceKey = `workflow-preflight:${module.id}`
+
+  return images.reduce<WorkflowImageAsset[]>((acc, image, index) => {
+    const variantIndex = startVariantIndex + index + 1
+    const normalized = createOssWorkflowImageAsset({
+      ...image,
+      id: image.id || `${sourceKey}-${Date.now()}-${variantIndex}`,
+      url: image.url,
+      ossPath: image.ossPath || null,
+      mimeType: image.mimeType || null,
+      description: description || image.description || '',
+      variantIndex,
+      sourceKey,
+      sourceTitle: module.title,
+    })
+
+    if (normalized) {
+      acc.push(normalized)
+    }
+
+    return acc
+  }, [])
+}
+
+async function handleGenerateModule(module: PreflightModuleDefinition) {
   if (props.readonly || module.output.supportsGeneration === false) return
 
   if (!hasSatisfiedDependencies(module)) {
@@ -892,68 +1141,107 @@ function handleGenerateModule(module: PreflightModuleDefinition) {
   }
 
   const state = getModuleState(module.id)
-  state.outputImages.forEach(revokePreviewImage)
-  state.outputImages = Array.from(
-    { length: resolveOutputMaxItems(module) },
-    (_value, index) => createGeneratedPreviewImage(module, index),
-  )
-  syncOutputSelection(module, state)
+  if (state.generating) return
 
-  ElMessage.success(`已根据模板生成 ${state.outputImages.length} 张演示结果`)
+  state.generating = true
+  state.successCount = 0
+  state.generateTarget = resolveOutputMaxItems(module)
+  let requestedGeneration = false
+
+  try {
+    const renderedPrompt = renderWorkflowPromptTemplate({
+      template: module.prompt?.template || '',
+      bindings: module.bindings,
+      modules: props.modules,
+      preflightRuntimeState: preflightRuntimeState.value,
+      fields: getInputFields(module),
+      fieldValues: state.values,
+    })
+
+    const referenceAssets = renderedPrompt.imageReferences.flatMap(reference => reference.assets)
+    const { ossPaths } = await ensureWorkflowImageAssetsOnOss(referenceAssets)
+    const prompt = renderedPrompt.prompt.trim()
+    const finalOssPaths = dedupeOssPaths(ossPaths)
+
+    if (!prompt && !finalOssPaths.length) {
+      ElMessage.warning('当前 Prompt 与参考图都为空，无法生成。')
+      return
+    }
+
+    const previousOutputCount = state.outputImages.length
+    requestedGeneration = true
+
+    const settledResults = await generateMultiple({
+      model: props.model || undefined,
+      prompt,
+      ossRefPaths: finalOssPaths,
+      aspectRatio: module.generate?.aspectRatio || '1:1',
+      resolution: module.generate?.resolution || '1K',
+      count: state.generateTarget,
+      onOneFinished: ({ images, description }) => {
+        state.successCount += 1
+
+        const generatedImages = buildGeneratedOutputImages(
+          module,
+          Array.isArray(images) ? images : [],
+          description || '',
+          state.outputImages.length,
+        )
+
+        state.outputImages.push(...generatedImages)
+        syncOutputSelection(module, state)
+      },
+    })
+
+    const newOutputCount = Math.max(state.outputImages.length - previousOutputCount, 0)
+
+    if (!newOutputCount) {
+      ElMessage.error(
+        previousOutputCount
+          ? '本次未生成新的结果图，已保留之前的图片结果'
+          : '当前模块未返回可用结果图，请稍后重试',
+      )
+      return
+    }
+
+    const failedCount = settledResults.filter(item => item.status === 'rejected').length
+    if (failedCount > 0) {
+      ElMessage.warning(
+        previousOutputCount
+          ? `本次新增 ${newOutputCount} 张图片，其中 ${failedCount} 张失败，当前共 ${state.outputImages.length} 张`
+          : `已生成 ${newOutputCount} 张图片，其中 ${failedCount} 张失败`,
+      )
+      return
+    }
+
+    ElMessage.success(
+      previousOutputCount
+        ? `本次新增 ${newOutputCount} 张图片，当前共 ${state.outputImages.length} 张`
+        : `已生成 ${newOutputCount} 张图片`,
+    )
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '图片生成失败，请稍后重试')
+  } finally {
+    state.generating = false
+    if (requestedGeneration) {
+      authStore.refreshCredits()
+    }
+  }
 }
 
 function createPreviewImage(file: File) {
   return createLocalWorkflowImageAsset(file)
 }
 
-function createGeneratedPreviewImage(module: PreflightModuleDefinition, index: number) {
-  const order = index + 1
-  const svg = `
-    <svg xmlns="http://www.w3.org/2000/svg" width="960" height="1200" viewBox="0 0 960 1200">
-      <defs>
-        <linearGradient id="workflow-gradient-${order}" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stop-color="#e0f2fe" />
-          <stop offset="100%" stop-color="#fef3c7" />
-        </linearGradient>
-      </defs>
-      <rect width="960" height="1200" rx="36" fill="url(#workflow-gradient-${order})" />
-      <rect x="56" y="56" width="848" height="1088" rx="28" fill="rgba(255,255,255,0.72)" />
-      <text x="84" y="150" fill="#0f172a" font-size="44" font-family="Arial, sans-serif" font-weight="700">
-        ${escapeSvgText(module.title)}
-      </text>
-      <text x="84" y="214" fill="#475569" font-size="26" font-family="Arial, sans-serif">
-        演示结果 #${order}
-      </text>
-      <text x="84" y="274" fill="#64748b" font-size="24" font-family="Arial, sans-serif">
-        ${escapeSvgText(resolveAspectRatioHint(module))}
-      </text>
-    </svg>
-  `.trim()
+async function createUploadedPreviewImage(file: File) {
+  const previewImage = createPreviewImage(file)
 
-  return createDemoWorkflowImageAsset({
-    id: `generated-${module.id}-${order}-${Date.now()}`,
-    name: `${module.title}-${order}.svg`,
-    url: `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`,
-    description: `演示结果 #${order}`,
-    variantIndex: order,
-    sourceTitle: module.title,
-  }) as WorkflowImageAsset
-}
-
-function resolveAspectRatioHint(module: PreflightModuleDefinition) {
-  const count = resolveOutputMaxItems(module)
-  const ratio = module.generate?.aspectRatio || '1:1'
-  const resolution = module.generate?.resolution || '1K'
-  return `${count} 张 · ${ratio} · ${resolution}`
-}
-
-function escapeSvgText(value: string) {
-  return String(value || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;')
+  try {
+    return await ensureWorkflowImageAssetOnOss(previewImage)
+  } catch (error) {
+    revokePreviewImage(previewImage)
+    throw error
+  }
 }
 
 function openImagePreview(list: WorkflowImageAsset[], targetId?: string) {
@@ -1174,35 +1462,52 @@ function getBindingBlockedLabel(binding: BindingDefinition) {
   display: flex;
   align-items: center;
   justify-content: center;
+  gap: 8px;
   background: rgba(15, 23, 42, 0.18);
   opacity: 0;
   transition: opacity var(--transition-base);
-  pointer-events: none;
 }
 
 .workflow-detail-selected-preview:hover .workflow-detail-selected-preview-overlay {
   opacity: 1;
 }
 
-.workflow-detail-selected-preview-add {
+.workflow-detail-selected-preview-action {
   width: 28px;
   height: 28px;
   display: flex;
   align-items: center;
   justify-content: center;
+  border: none;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.94);
   color: var(--brand-accent);
-  font-size: 20px;
-  line-height: 1;
-  font-weight: 600;
+  cursor: pointer;
   box-shadow: 0 8px 20px rgba(15, 23, 42, 0.16);
+  transition: transform var(--transition-base), background var(--transition-base), color var(--transition-base);
+}
+
+.workflow-detail-selected-preview-action:hover {
+  transform: translateY(-1px);
+  background: #fff;
+}
+
+.workflow-detail-selected-preview-action--danger {
+  color: #dc2626;
+}
+
+.workflow-detail-selected-preview-action--danger:hover {
+  background: rgba(254, 242, 242, 0.98);
 }
 
 .workflow-detail-selected-preview--empty {
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.workflow-detail-selected-preview--pending {
+  gap: 6px;
 }
 
 .workflow-detail-selected-preview--empty {
@@ -1332,6 +1637,213 @@ function getBindingBlockedLabel(binding: BindingDefinition) {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.workflow-module-result-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.workflow-module-result-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.workflow-module-result-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.workflow-module-result-meta {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.12);
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.workflow-module-result-hint {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+.workflow-module-result-grid {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.workflow-module-result-card {
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--page-bg);
+  border: 1px solid var(--card-border);
+  transition: transform var(--transition-base), box-shadow var(--transition-base), border-color var(--transition-base);
+}
+
+.workflow-module-result-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--card-shadow-hover);
+}
+
+.workflow-module-result-card--selected {
+  border-color: var(--brand-accent);
+  box-shadow: 0 0 0 1px rgba(14, 165, 233, 0.2), var(--card-shadow-hover);
+}
+
+.workflow-module-result-card--loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 1;
+  background: linear-gradient(135deg, #f0f9ff 0%, #f5f3ff 100%);
+}
+
+.workflow-module-result-card--loading:hover {
+  transform: none;
+  box-shadow: none;
+}
+
+.workflow-module-result-wrap {
+  position: relative;
+  aspect-ratio: 1;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.workflow-module-result-wrap img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform var(--transition-slow);
+}
+
+.workflow-module-result-wrap:hover img {
+  transform: scale(1.05);
+}
+
+.workflow-module-result-badge {
+  position: absolute;
+  bottom: 6px;
+  left: 6px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 4px;
+}
+
+.workflow-module-result-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transition: opacity var(--transition-base);
+}
+
+.workflow-module-result-wrap:hover .workflow-module-result-overlay {
+  opacity: 1;
+}
+
+.workflow-module-result-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 12px;
+}
+
+.workflow-module-result-action {
+  min-width: 52px;
+  height: 30px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.62);
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 0 12px;
+  cursor: pointer;
+  transition: all var(--transition-base);
+  backdrop-filter: blur(4px);
+}
+
+.workflow-module-result-action:hover {
+  background: rgba(255, 255, 255, 0.3);
+  border-color: #fff;
+}
+
+.workflow-module-result-action--active {
+  background: rgba(34, 197, 94, 0.32);
+  border-color: rgba(187, 247, 208, 0.95);
+}
+
+.workflow-module-result-action--active:hover {
+  background: rgba(34, 197, 94, 0.42);
+  border-color: #dcfce7;
+}
+
+.workflow-module-result-action--danger:hover {
+  background: rgba(239, 68, 68, 0.5);
+  border-color: #fca5a5;
+}
+
+.workflow-module-result-skeleton {
+  text-align: center;
+}
+
+.workflow-module-result-spinner {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  margin: 0 auto 10px;
+}
+
+.workflow-module-result-spinner-ring {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: 3px solid #e0f2fe;
+  border-top-color: var(--brand-accent);
+  animation: workflow-result-spin 1s linear infinite;
+}
+
+.workflow-module-result-spinner-icon {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  font-size: 20px;
+  color: var(--brand-accent);
+  transform: translate(-50%, -50%);
+}
+
+.workflow-module-result-skeleton-text {
+  margin: 0;
+  font-size: 11px;
+  color: var(--text-placeholder);
 }
 
 .workflow-module-generate-btn {
@@ -1619,9 +2131,19 @@ function getBindingBlockedLabel(binding: BindingDefinition) {
   color: var(--text-muted);
 }
 
+@keyframes workflow-result-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 @media (max-width: 960px) {
   .workflow-detail-selected-row {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .workflow-module-result-grid {
+    grid-template-columns: 1fr;
   }
 }
 

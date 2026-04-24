@@ -108,7 +108,12 @@ function isFrontSource(sourceKey) {
   return String(sourceKey || '').startsWith('detail-tab:')
 }
 
+function isWorkflowPreflightSource(sourceKey) {
+  return String(sourceKey || '').startsWith('workflow-preflight:')
+}
+
 function getSourceGroupLabel(material) {
+  if (isWorkflowPreflightSource(material?.sourceKey)) return '前置模块'
   return isFrontSource(material?.sourceKey) ? '前置图确认' : '自动化生图'
 }
 

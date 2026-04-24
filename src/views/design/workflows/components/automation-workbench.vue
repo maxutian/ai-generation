@@ -1,22 +1,22 @@
 <template>
   <div class="workflow-automation-workbench">
     <div v-if="automationModules.length" class="workflow-automation-body">
-      <div class="auto-shot-config-panel">
         <div class="auto-shot-option-list">
           <div
             v-for="module in automationModules"
             :key="module.id"
             class="auto-shot-option workflow-automation-option"
             :class="{
-              'workflow-automation-option--active': activeModuleId === module.id,
+              'workflow-automation-option--active': isModuleSelected(module.id),
               'auto-shot-option--ready': isRunnableModule(module),
               'workflow-automation-option--invalid': hasDeletedDependencies(module),
             }"
             role="button"
             tabindex="0"
-            @click="activeModuleId = module.id"
-            @keydown.enter.prevent="activeModuleId = module.id"
-            @keydown.space.prevent="activeModuleId = module.id"
+            :aria-pressed="isModuleSelected(module.id)"
+            @click="toggleModuleSelection(module.id)"
+            @keydown.enter.prevent="toggleModuleSelection(module.id)"
+            @keydown.space.prevent="toggleModuleSelection(module.id)"
           >
             <div class="workflow-automation-option-head">
               <div class="workflow-automation-option-title-wrap">
@@ -73,36 +73,24 @@
         </div>
 
         <div class="auto-shot-action-bar">
-          <div class="auto-shot-action-note">
-            <el-icon
-              class="auto-shot-action-icon"
-              :class="{ spin: hasAnyAutomationTasksInFlight || isPreparingAnyModule }"
-            >
-              <component
-                :is="hasAnyAutomationTasksInFlight || isPreparingAnyModule ? Loading : MagicStick"
-              />
-            </el-icon>
-            <span>{{ actionNote }}</span>
-          </div>
           <el-button
             type="primary"
             class="auto-shot-generate-btn"
-            :disabled="readonly || !runnableAutomationModules.length || hasAnyAutomationTasksInFlight || isPreparingAnyModule"
+            :disabled="readonly || !selectedRunnableAutomationModules.length || hasAnyAutomationTasksInFlight || isPreparingAnyModule"
             :loading="isGeneratingAll"
             @click="handleGenerateAll"
           >
-            {{ generateButtonText }}
+            {{ `一键生成${totalGenerateCount}张` }}
           </el-button>
         </div>
-      </div>
 
-      <div class="auto-shot-card-list">
+      <div v-if="visibleAutomationModules.length" class="auto-shot-card-list">
         <div
-          v-for="module in automationModules"
+          v-for="module in visibleAutomationModules"
           :key="module.id"
           class="auto-shot-card"
           :class="{
-            'workflow-automation-card--active': activeModuleId === module.id,
+            'workflow-automation-card--active': isModuleSelected(module.id),
             'workflow-automation-card--invalid': hasDeletedDependencies(module),
           }"
         >
@@ -273,6 +261,13 @@
           </div>
         </div>
       </div>
+
+      <div v-else class="auto-shot-card auto-shot-card--placeholder">
+        <div class="auto-shot-card-empty-title">请选择自动化模块</div>
+        <div class="auto-shot-card-empty-text">
+          上方支持多选；下方结果区和一键生成数量会跟随当前选中的模块动态变化。
+        </div>
+      </div>
     </div>
 
     <div v-else class="workflow-automation-empty">
@@ -349,10 +344,12 @@ interface AutomationModuleRuntimeState {
 
 const props = withDefaults(defineProps<{
   modules: WorkflowModuleDefinition[]
+  model?: string
   preflightRuntimeState?: WorkflowPreflightRuntimeState
   selectedImageIds?: string[]
   readonly?: boolean
 }>(), {
+  model: '',
   preflightRuntimeState: () => ({}),
   selectedImageIds: () => [],
   readonly: true,
@@ -365,7 +362,7 @@ const emit = defineEmits<{
 }>()
 
 const queueStore = useGenerateQueueStore()
-const activeModuleId = ref('')
+const selectedModuleIds = ref<string[]>([])
 const isGeneratingAll = ref(false)
 const previewVisible = ref(false)
 const previewUrlList = ref<string[]>([])
@@ -391,20 +388,28 @@ const selectedImageIdSet = computed(() =>
   new Set((Array.isArray(props.selectedImageIds) ? props.selectedImageIds : []).filter(Boolean)),
 )
 
-const activeModule = computed(() =>
-  automationModules.value.find(module => module.id === activeModuleId.value) || automationModules.value[0] || null,
+const selectedModuleIdSet = computed(() =>
+  new Set(selectedModuleIds.value.filter(Boolean)),
 )
 
-const runnableAutomationModules = computed(() =>
-  automationModules.value.filter(module => isRunnableModule(module)),
+const selectedAutomationModules = computed(() =>
+  automationModules.value.filter(module => selectedModuleIdSet.value.has(module.id)),
 )
 
-const blockedAutomationModules = computed(() =>
-  automationModules.value.filter(module => !isRunnableModule(module)),
+const visibleAutomationModules = computed(() =>
+  selectedAutomationModules.value,
+)
+
+const selectedRunnableAutomationModules = computed(() =>
+  selectedAutomationModules.value.filter(module => isRunnableModule(module)),
+)
+
+const selectedBlockedAutomationModules = computed(() =>
+  selectedAutomationModules.value.filter(module => !isRunnableModule(module)),
 )
 
 const totalGenerateCount = computed(() =>
-  runnableAutomationModules.value.reduce((sum, module) => sum + resolveGenerateCount(module), 0),
+  selectedRunnableAutomationModules.value.reduce((sum, module) => sum + resolveGenerateCount(module), 0),
 )
 
 const hasAnyAutomationTasksInFlight = computed(() =>
@@ -447,8 +452,8 @@ const activeTaskProgress = computed(() =>
   ),
 )
 
-const blockedSummaryText = computed(() => {
-  const summaries = blockedAutomationModules.value
+const selectedBlockedSummaryText = computed(() => {
+  const summaries = selectedBlockedAutomationModules.value
     .map(module => {
       const labels = getMissingDependencyLabels(module)
       if (!labels.length) return ''
@@ -459,62 +464,27 @@ const blockedSummaryText = computed(() => {
   return summaries.join('；')
 })
 
-const actionNote = computed(() => {
-  if (!automationModules.value.length) return ''
-
-  if (hasAnyAutomationTasksInFlight.value || isPreparingAnyModule.value) {
-    if (activeTaskProgress.value.total > 0) {
-      return `当前批次正在按队列同步生成，进度 ${activeTaskProgress.value.done} / ${activeTaskProgress.value.total}。`
-    }
-
-    return '当前正在准备依赖素材并加入生成队列，结果会按模块陆续回填。'
-  }
-
-  if (!runnableAutomationModules.value.length) {
-    return blockedSummaryText.value || '当前没有可执行的自动化模块。'
-  }
-
-  if (blockedAutomationModules.value.length) {
-    return `当前可执行 ${runnableAutomationModules.value.length} 个模块，共生成 ${totalGenerateCount.value} 张图片；${blockedSummaryText.value}`
-  }
-
-  if (!activeModule.value) {
-    return `共配置 ${automationModules.value.length} 个自动化模块，当前批次可生成 ${totalGenerateCount.value} 张图片。`
-  }
-
-  const dependencyLabels = getDependencyLabels(activeModule.value)
-  if (dependencyLabels.length) {
-    return `当前选中「${activeModule.value.title}」，会消费 ${dependencyLabels.join('、')} 的输出并生成 ${resolveGenerateCount(activeModule.value)} 张图片。`
-  }
-
-  return `当前选中「${activeModule.value.title}」，该模块无前置依赖，可直接生成 ${resolveGenerateCount(activeModule.value)} 张图片。`
-})
-
-const generateButtonText = computed(() => {
-  if (hasAnyAutomationTasksInFlight.value && activeTaskProgress.value.total > 0) {
-    return `生成中 ${activeTaskProgress.value.done} / ${activeTaskProgress.value.total}`
-  }
-
-  if (isGeneratingAll.value || isPreparingAnyModule.value) {
-    return '准备中...'
-  }
-
-  return totalGenerateCount.value ? `一键生成 ${totalGenerateCount.value} 张` : '一键生成'
-})
-
 watch(
   automationModules,
   modules => {
     syncModuleStates(modules)
 
+    const availableModuleIdSet = new Set(modules.map(module => module.id))
+    const retainedSelectedIds = selectedModuleIds.value.filter(id => availableModuleIdSet.has(id))
+
     if (!modules.length) {
-      activeModuleId.value = ''
+      selectedModuleIds.value = []
       return
     }
 
-    if (!modules.some(module => module.id === activeModuleId.value)) {
-      activeModuleId.value = modules[0].id
+    if (retainedSelectedIds.length) {
+      if (retainedSelectedIds.length !== selectedModuleIds.value.length) {
+        selectedModuleIds.value = retainedSelectedIds
+      }
+      return
     }
+
+    selectedModuleIds.value = [modules[0].id]
   },
   { immediate: true, deep: true },
 )
@@ -569,6 +539,25 @@ function getModuleState(moduleId: string) {
   }
 
   return moduleStates[moduleId]
+}
+
+function isModuleSelected(moduleId: string) {
+  return selectedModuleIdSet.value.has(moduleId)
+}
+
+function toggleModuleSelection(moduleId: string) {
+  if (!moduleId) return
+
+  const nextSelectedIds = new Set(selectedModuleIdSet.value)
+  if (nextSelectedIds.has(moduleId)) {
+    nextSelectedIds.delete(moduleId)
+  } else {
+    nextSelectedIds.add(moduleId)
+  }
+
+  selectedModuleIds.value = automationModules.value
+    .map(module => module.id)
+    .filter(id => nextSelectedIds.has(id))
 }
 
 function resolveGenerateCount(module: AutomationModuleDefinition) {
@@ -959,6 +948,7 @@ async function enqueueAutomationTask(
     const resetResults = Boolean(options.resetResults)
     const enqueued = queueStore.enqueue({
       prompt: prepared.prompt,
+      model: props.model || undefined,
       ossRefPaths: prepared.ossRefPaths,
       aspectRatio: resolveAspectRatio(module),
       resolution: resolveResolution(module),
@@ -998,8 +988,8 @@ async function enqueueAutomationTask(
 }
 
 async function handleGenerateAll() {
-  if (props.readonly || !runnableAutomationModules.value.length) {
-    ElMessage.warning(blockedSummaryText.value || '当前没有可执行的自动化模块')
+  if (props.readonly || !selectedRunnableAutomationModules.value.length) {
+    ElMessage.warning(selectedBlockedSummaryText.value || '请先选择可执行的自动化模块')
     return
   }
 
@@ -1007,7 +997,7 @@ async function handleGenerateAll() {
   let failedCount = 0
 
   try {
-    for (const module of runnableAutomationModules.value) {
+    for (const module of selectedRunnableAutomationModules.value) {
       const shouldReset = getModuleImages(module.id).length > 0 && module.generate?.resetOnRegenerate === true
       const result = await enqueueAutomationTask(module, { resetResults: shouldReset })
       if (!result.ok) {
@@ -1023,8 +1013,8 @@ async function handleGenerateAll() {
     return
   }
 
-  if (blockedAutomationModules.value.length) {
-    ElMessage.warning(`已跳过 ${blockedAutomationModules.value.length} 个未就绪模块。`)
+  if (selectedBlockedAutomationModules.value.length) {
+    ElMessage.warning(`已跳过 ${selectedBlockedAutomationModules.value.length} 个未就绪模块。`)
   }
 }
 
@@ -1312,14 +1302,17 @@ async function handleDeleteModule(module: AutomationModuleDefinition) {
   width: 100%;
   min-width: 0;
   border-radius: var(--radius-md);
-  background: var(--brand-gradient);
   border: none;
 }
 
 .auto-shot-card-list {
   display: flex;
+  flex: 1;
+  min-height: 0;
   flex-direction: column;
   gap: 12px;
+  overflow: auto;
+  padding-right: 4px;
 }
 
 .auto-shot-card {
@@ -1336,6 +1329,14 @@ async function handleDeleteModule(module: AutomationModuleDefinition) {
 
 .workflow-automation-card--invalid {
   border-color: rgba(239, 68, 68, 0.56);
+}
+
+.auto-shot-card--placeholder {
+  flex: 1;
+  min-height: 180px;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
 }
 
 .auto-shot-card-title {

@@ -1,26 +1,53 @@
 <template>
   <div v-loading="loading" class="workflow-runtime-page">
-    <div class="workflow-runtime-head">
-      <div class="workflow-runtime-title">
-        <h2>{{ workflow.title || 'Workflow 运行时' }}</h2>
-        <p>{{ workflow.description || '当前页面由模板配置自动渲染，右侧确认选图列为固定区域。' }}</p>
-      </div>
+    <el-card  shadow="never">
+      <div class="workflow-runtime-head">
+        <div class="workflow-runtime-title">
+          <h2>{{ workflow.title || 'Workflow 运行时' }}</h2>
+          <p>{{ workflow.description || '当前页面由模板配置自动渲染。' }}</p>
+        </div>
+  
+        <div class="workflow-runtime-actions">
+          <div class="workflow-runtime-quick-actions">
+            <el-button plain :disabled="!currentTemplateId" @click="handleEditTemplate">
+              编辑当前模板
+            </el-button>
+            <el-button plain @click="handleBackToMarketplace">
+              返回模板广场
+            </el-button>
+          </div>
+          <div class="product-shot-model-picker workflow-runtime-model-picker">
+            <div class="product-shot-model-label">生图模型</div>
+            <el-select
+              v-model="selectedRuntimeModel"
+              filterable
+              class="product-shot-model-select"
+              placeholder="选择生图模型"
+            >
+              <el-option
+                v-for="model in availableRuntimeModels"
+                :key="model.id"
+                :label="model.name"
+                :value="model.id"
+              >
+                <div class="model-select-option">
+                  <div class="model-select-left">
+                    <span class="model-name">{{ model.name }}</span>
+                    <span class="model-speed">⚡ {{ model.speed }}</span>
+                  </div>
+                  <div class="model-select-right">
+                    <span class="model-tag" :class="`tag-${model.tag}`">{{ model.tag }}</span>
+                    <span class="model-stars">{{ '★'.repeat(model.quality) }}{{ '☆'.repeat(3 - model.quality) }}</span>
+                  </div>
+                </div>
+              </el-option>
+            </el-select>
+          </div>
 
-      <div class="workflow-runtime-actions">
-        <el-button plain @click="handleBackToMarketplace">
-          返回模板广场
-        </el-button>
-        <el-button plain :disabled="!currentTemplateId" @click="handleEditTemplate">
-          编辑模板
-        </el-button>
+          
+        </div>
       </div>
-    </div>
-
-    <div v-if="hasConfiguredModules" class="workflow-runtime-meta">
-      <el-tag size="small" type="info">前置模块 {{ preflightModules.length }}</el-tag>
-      <el-tag size="small" type="warning">自动化模块 {{ automationModules.length }}</el-tag>
-      <el-tag size="small" type="success">确认可选模块 {{ confirmationModules.length }}</el-tag>
-    </div>
+    </el-card>
 
     <div
       v-if="hasConfiguredModules"
@@ -37,7 +64,9 @@
         <div class="workflow-runtime-column-body">
           <PreflightWorkbench
             :modules="workflow.modules"
+            :model="selectedRuntimeModel"
             :readonly="false"
+            @add-to-confirmation="handlePreflightConfirmationAdd"
             @runtime-state-change="handlePreflightRuntimeStateChange"
           />
         </div>
@@ -53,6 +82,7 @@
         <div class="workflow-runtime-column-body">
           <AutomationWorkbench
             :modules="workflow.modules"
+            :model="selectedRuntimeModel"
             :preflight-runtime-state="preflightRuntimeState"
             :selected-image-ids="selectedAutomationImageIds"
             :readonly="false"
@@ -93,8 +123,10 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 
+import { IMAGE_MODELS } from '@/api/imageStudio'
 import { getAiTemplate } from '@/api/aiTemplate'
-import FinalImageConfirmation from '../components/final-image-confirmation.vue'
+import { useAuthStore } from '@/store/auth'
+import FinalImageConfirmation from './components/final-image-confirmation.vue'
 import AutomationWorkbench from './components/automation-workbench.vue'
 import PreflightWorkbench from './components/preflight-workbench.vue'
 import type {
@@ -105,7 +137,11 @@ import type {
   WorkflowModuleDefinition,
   WorkflowPreflightRuntimeState,
 } from './types/workflow'
-import { normalizeWorkflowConfirmationMaterial } from './workflow-runtime-utils'
+import {
+  buildWorkflowConfirmationMaterial,
+  normalizeWorkflowConfirmationMaterial,
+  normalizeWorkflowImageAssetList,
+} from './workflow-runtime-utils'
 import {
   buildEmptyWorkflowDefinition,
   normalizeAiTemplateRecord,
@@ -117,9 +153,11 @@ defineOptions({ name: 'WorkflowRuntimePage' })
 
 const route = useRoute()
 const router = useRouter()
+const authStore = useAuthStore()
 const loading = ref(false)
 const workflow = ref<WorkflowDefinition>(buildEmptyWorkflowDefinition())
 const currentTemplateId = ref<number | null>(null)
+const selectedRuntimeModel = ref('poloai:gemini-3.1-flash-image-preview')
 const preflightRuntimeState = ref<WorkflowPreflightRuntimeState>({})
 const selectedAutomationImageIds = ref<string[]>([])
 const detailMaterialList = ref<WorkflowConfirmationMaterial[]>([])
@@ -144,16 +182,28 @@ const hasConfiguredModules = computed(() =>
   preflightModules.value.length > 0 || automationModules.value.length > 0,
 )
 
+const isAdmin = computed(() =>
+  authStore.roles?.includes('admin') || authStore.roles?.includes('editor-preview'),
+)
+
+const isPreviewer = computed(() =>
+  authStore.roles?.includes('editor-preview'),
+)
+
+const availableRuntimeModels = computed(() =>
+  IMAGE_MODELS.filter(model => !model.lab || isAdmin.value || isPreviewer.value),
+)
+
 const confirmationEmptyText = computed(() => {
-  if (!automationModules.value.length) {
-    return '当前还没有自动化模块，确认列会在自动化结果加入后汇总到这里。'
+  if (!preflightModules.value.length && !automationModules.value.length) {
+    return '当前还没有可汇总结果的模块，确认列会在加入结果后展示在这里。'
   }
 
-  if (!confirmationModules.value.length) {
-    return '当前自动化模块结果不纳入确认列，可继续在中间列预览与下载。'
+  if (!confirmationModules.value.length && preflightModules.value.length) {
+    return '可先从前置模块列加入图片到确认列，自动化结果则按模块配置决定是否可汇总。'
   }
 
-  return '自动化模块选中的结果会汇总到这里，可继续预览、移除和打包下载。'
+  return '前置模块与自动化模块加入的结果会汇总到这里，可继续预览、移除和打包下载。'
 })
 
 function isPreflightModule(module: WorkflowModuleDefinition): module is PreflightModuleDefinition {
@@ -166,6 +216,7 @@ function isAutomationModule(module: WorkflowModuleDefinition): module is Automat
 
 function handlePreflightRuntimeStateChange(state: WorkflowPreflightRuntimeState) {
   preflightRuntimeState.value = state
+  syncPreflightConfirmationMaterials(state)
 }
 
 function normalizeConfirmationMaterialList(list: unknown) {
@@ -204,6 +255,53 @@ function handleAutomationSelectionChange(nextSelectedList: WorkflowConfirmationM
   detailMaterialList.value = dedupeConfirmationMaterials([
     ...retainedItems,
     ...appendedItems,
+  ])
+}
+
+function isPreflightConfirmationSource(sourceKey: unknown) {
+  return String(sourceKey || '').startsWith('workflow-preflight:')
+}
+
+function buildAvailablePreflightConfirmationMaterials(state: WorkflowPreflightRuntimeState) {
+  return preflightModules.value.flatMap(module =>
+    normalizeWorkflowImageAssetList(state[module.id]?.outputImages).reduce<WorkflowConfirmationMaterial[]>((acc, image, index) => {
+      const material = buildWorkflowConfirmationMaterial(image, {
+        sourceKey: `workflow-preflight:${module.id}`,
+        sourceTitle: module.title,
+        variantIndex: image.variantIndex ?? index + 1,
+      })
+
+      if (material) {
+        acc.push(material)
+      }
+
+      return acc
+    }, []),
+  )
+}
+
+function syncPreflightConfirmationMaterials(state: WorkflowPreflightRuntimeState) {
+  const availableMaterialMap = new Map(
+    buildAvailablePreflightConfirmationMaterials(state).map(item => [item.detailKey, item]),
+  )
+
+  detailMaterialList.value = dedupeConfirmationMaterials(
+    detailMaterialList.value.flatMap(item => {
+      if (!isPreflightConfirmationSource(item.sourceKey)) {
+        return [item]
+      }
+
+      const nextItem = availableMaterialMap.get(item.detailKey)
+      return nextItem ? [nextItem] : []
+    }),
+  )
+}
+
+function handlePreflightConfirmationAdd(nextSelectedList: WorkflowConfirmationMaterial[]) {
+  const normalizedSelectedList = dedupeConfirmationMaterials(nextSelectedList)
+  detailMaterialList.value = dedupeConfirmationMaterials([
+    ...detailMaterialList.value,
+    ...normalizedSelectedList,
   ])
 }
 
@@ -283,6 +381,10 @@ function getImageExtension(image: Partial<WorkflowConfirmationMaterial>, blob: B
 }
 
 function getConfirmationSourceGroup(item: Partial<WorkflowConfirmationMaterial>) {
+  if (String(item?.sourceKey || '').startsWith('workflow-preflight:')) {
+    return '前置模块'
+  }
+
   return String(item?.sourceKey || '').startsWith('workflow-automation:')
     ? '自动化生图'
     : '确认图片'
@@ -415,9 +517,25 @@ watch(
   },
   { immediate: true },
 )
+
+watch(availableRuntimeModels, models => {
+  if (!models.length) {
+    selectedRuntimeModel.value = ''
+    return
+  }
+
+  if (!models.some(model => model.id === selectedRuntimeModel.value)) {
+    selectedRuntimeModel.value = models[0].id
+  }
+}, { immediate: true })
 </script>
 
 <style scoped>
+.panel-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
 .workflow-runtime-page {
   height: 100%;
   padding: 20px;
@@ -435,6 +553,7 @@ watch(
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
+  border-radius: 8px;
 }
 
 .workflow-runtime-title h2 {
@@ -452,8 +571,105 @@ watch(
 
 .workflow-runtime-actions {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 12px;
+}
+
+.workflow-runtime-quick-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.workflow-runtime-model-picker {
+  align-items: flex-end;
+}
+
+.product-shot-model-picker {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.product-shot-model-label {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.product-shot-model-select {
+  width: 320px;
+  max-width: 100%;
+}
+
+.product-shot-model-tip {
+  font-size: 11px;
+  color: var(--text-muted);
+  background: var(--page-bg);
+  border-radius: var(--radius-sm);
+  padding: 5px 8px;
+}
+
+.model-select-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+}
+
+.model-select-left,
+.model-select-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.model-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.model-speed {
+  font-size: 11px;
+  color: var(--brand-accent);
+}
+
+.model-tag {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  letter-spacing: 0.3px;
+}
+
+.tag-基础 {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.tag-稳定 {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.tag-直连 {
+  background: #e0f2fe;
+  color: #0f766e;
+}
+
+.tag-实验室 {
+  background: linear-gradient(135deg, #fde68a, #fca5a5);
+  color: #92400e;
+}
+
+.model-stars {
+  font-size: 11px;
+  color: #f59e0b;
+  letter-spacing: 1px;
 }
 
 .workflow-runtime-meta {
@@ -495,7 +711,7 @@ watch(
 .workflow-runtime-column-body {
   flex: 1;
   min-height: 0;
-  overflow: hidden;
+  overflow: auto;
 }
 
 .workflow-runtime-confirm-card {
@@ -521,6 +737,19 @@ watch(
   .workflow-runtime-actions {
     width: 100%;
     flex-wrap: wrap;
+  }
+
+  .workflow-runtime-quick-actions {
+    width: 100%;
+  }
+
+  .workflow-runtime-model-picker {
+    width: 100%;
+    align-items: stretch;
+  }
+
+  .product-shot-model-select {
+    width: 100%;
   }
 }
 </style>

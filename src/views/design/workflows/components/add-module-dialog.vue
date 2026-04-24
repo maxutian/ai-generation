@@ -227,10 +227,9 @@
             >
               <label>文字输出框</label>
               <WorkflowRichTextEditor
-                :model-value="''"
-                readonly
+                v-model="preflightForm.textOutputDefault"
                 :rows="4"
-                placeholder="运行时用户在这里输入的内容，会直接作为当前模块的文字输出值"
+                placeholder="管理员可在这里预填默认输出，运行时会默认回填，用户仍可继续修改"
               />
             </div>
           </div>
@@ -390,6 +389,7 @@ interface PreflightDialogState {
   prompt: string
   fields: PreflightFieldDraft[]
   outputType: PreflightOutputType
+  textOutputDefault: string
   supportsGeneration: boolean
   allowManualUpload: boolean
   aspectRatio: string
@@ -761,6 +761,7 @@ function buildTextOutputFieldDefinition(): ModuleFormDefinition {
     required: true,
     placeholder: '请输入输出文本',
     description: '该输入框的值会直接作为当前模块的文字输出',
+    defaultValue: preflightForm.textOutputDefault,
   }
 }
 
@@ -929,6 +930,7 @@ function createEmptyPreflightDialogState(): PreflightDialogState {
     prompt: '',
     fields: [],
     outputType: 'image',
+    textOutputDefault: '',
     supportsGeneration: true,
     allowManualUpload: true,
     aspectRatio: '1:1',
@@ -959,6 +961,7 @@ function applyPreflightDialogState(nextState: PreflightDialogState) {
   preflightForm.prompt = nextState.prompt
   preflightForm.fields = nextState.fields.map(field => ({ ...field }))
   preflightForm.outputType = nextState.outputType
+  preflightForm.textOutputDefault = nextState.textOutputDefault
   preflightForm.supportsGeneration = nextState.supportsGeneration
   preflightForm.allowManualUpload = nextState.allowManualUpload
   preflightForm.aspectRatio = nextState.aspectRatio
@@ -976,6 +979,8 @@ function applyAutomationDialogState(nextState: AutomationDialogState) {
 }
 
 function createPreflightDialogStateFromModule(module: PreflightModuleDefinition): PreflightDialogState {
+  const textOutputField = module.forms.find(isTextOutputField)
+
   return {
     title: module.title || '',
     dependencyIds: Array.from(new Set(module.bindings.map(binding => binding.sourceModuleId).filter(Boolean))),
@@ -990,6 +995,7 @@ function createPreflightDialogStateFromModule(module: PreflightModuleDefinition)
         type: resolvePreflightFieldType(field),
       })),
     outputType: module.output.valueType === 'text' ? 'text' : 'image',
+    textOutputDefault: typeof textOutputField?.defaultValue === 'string' ? textOutputField.defaultValue : '',
     supportsGeneration: module.output.supportsGeneration !== false,
     allowManualUpload: Boolean(module.output.allowManualUpload),
     aspectRatio: module.generate?.aspectRatio || '1:1',
