@@ -13,6 +13,84 @@ export type WorkflowModuleType = 'preflight' | 'automation'
 export type WorkflowValueType = 'image' | 'image_list' | 'text'
 
 /**
+ * Unified runtime image source classification.
+ * - `local-file`: user uploaded in the current session, may still need OSS upload
+ * - `oss`: already backed by OSS / backend result
+ * - `demo`: preview-only placeholder and cannot be used as a real reference image
+ */
+export type WorkflowImageAssetSource = 'local-file' | 'oss' | 'demo'
+
+export type WorkflowRuntimeTokenSource = 'binding' | 'field'
+
+/**
+ * Shared runtime image asset shape used across preflight, automation, and confirmation.
+ */
+export interface WorkflowImageAsset {
+  id: string
+  url: string
+  sourceType: WorkflowImageAssetSource
+  name?: string
+  file?: File | null
+  ossPath?: string | null
+  mimeType?: string | null
+  description?: string
+  variantIndex?: number | null
+  sourceKey?: string
+  sourceTitle?: string
+  isObjectUrl?: boolean
+}
+
+/**
+ * Fixed confirmation-column material shape aligned with `final-image-confirmation.vue`.
+ */
+export interface WorkflowConfirmationMaterial {
+  detailKey: string
+  id: string
+  url: string
+  ossPath: string | null
+  mimeType: string | null
+  description: string
+  variantIndex: number | null
+  sourceKey: string
+  sourceTitle: string
+}
+
+export type WorkflowBindingResolutionStatus = 'ready' | 'missing' | 'deleted'
+
+/**
+ * Resolved binding payload consumed by runtime dependency checks and prompt rendering.
+ */
+export interface WorkflowResolvedBindingValue {
+  bindingKey: string
+  bindingLabel: string
+  sourceModuleId: string
+  sourceModuleTitle: string
+  sourceOutputKey: BindingOutputKey
+  valueType: WorkflowValueType
+  required: boolean
+  status: WorkflowBindingResolutionStatus
+  count: number
+  textValue: string
+  imageAssets: WorkflowImageAsset[]
+}
+
+export interface WorkflowPromptImageReference {
+  source: WorkflowRuntimeTokenSource
+  key: string
+  label: string
+  valueType: Extract<WorkflowValueType, 'image' | 'image_list'>
+  assets: WorkflowImageAsset[]
+  sourceModuleId?: string
+  sourceModuleTitle?: string
+}
+
+export interface WorkflowPromptRenderResult {
+  prompt: string
+  imageReferences: WorkflowPromptImageReference[]
+  missingTokens: string[]
+}
+
+/**
  * Named output channels exposed by a module.
  * Downstream modules must bind to one explicit output channel.
  */
@@ -193,12 +271,15 @@ export interface AutomationModuleDefinition extends WorkflowModuleBase {
 }
 
 /**
- * Minimal runtime summary exposed by the preflight column for downstream dependency checks.
+ * Runtime snapshot exposed by the preflight column for downstream dependency checks and prompt rendering.
  */
 export interface PreflightModuleRuntimeSummary {
   outputCount: number
   selectedOutputCount: number
   textOutputCount: number
+  outputImages: WorkflowImageAsset[]
+  selectedOutputImages: WorkflowImageAsset[]
+  textOutput: string
 }
 
 export type WorkflowPreflightRuntimeState = Record<string, PreflightModuleRuntimeSummary>

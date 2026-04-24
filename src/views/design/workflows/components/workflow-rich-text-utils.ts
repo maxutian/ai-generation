@@ -110,7 +110,7 @@ export function replaceWorkflowTemplateTokens(
   template: string,
   resolver: (token: WorkflowTemplateToken) => string | null | undefined,
 ) {
-  return normalizeLineBreaks(template).replace(
+  return normalizeWorkflowTemplateLineBreaks(template).replace(
     new RegExp(WORKFLOW_TOKEN_PATTERN),
     (token: string, type: WorkflowTemplateTokenType, key: string) =>
       resolver({ type, key, token }) ?? token,
@@ -122,7 +122,7 @@ export function buildRichTextDocumentFromTemplate(
   mentionItems: WorkflowMentionItem[] = [],
 ): JSONContent {
   const itemMap = new Map(mentionItems.map(item => [item.id, item]))
-  const normalized = normalizeLineBreaks(template)
+  const normalized = normalizeWorkflowTemplateLineBreaks(template)
   const lines = normalized.split('\n')
 
   return {
@@ -286,6 +286,6 @@ function resolveFormFieldTypeLabel(type: ModuleFormType) {
   return '文本字段'
 }
 
-function normalizeLineBreaks(value: string) {
+export function normalizeWorkflowTemplateLineBreaks(value: string) {
   return String(value || '').replace(/\r\n?/g, '\n')
 }

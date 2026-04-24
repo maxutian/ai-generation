@@ -226,6 +226,19 @@ export async function uploadRefImagesToOss(files) {
   return uploadInfos.map(u => u.ossPath)
 }
 
+export async function uploadRefImageToOss(file) {
+  if (!file) {
+    throw new Error('缺少待上传图片')
+  }
+
+  const [ossPath] = await uploadRefImagesToOss([file])
+  if (!ossPath) {
+    throw new Error('上传图片失败')
+  }
+
+  return ossPath
+}
+
 /**
  * 生成图片（统一入口，与原版 generateWithReferenceImages 接口完全兼容）
  * 有参考图走图生图，无参考图走文生图

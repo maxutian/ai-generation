@@ -153,6 +153,10 @@ import type {
   WorkflowPreflightRuntimeState,
   WorkflowModuleDefinition,
 } from '../types/workflow'
+import {
+  getResolvedBindingValueCount,
+  resolveBindingRuntimeValue,
+} from '../workflow-runtime-utils'
 
 defineOptions({ name: 'WorkflowAutomationWorkbench' })
 
@@ -396,25 +400,9 @@ function hasDeletedDependencies(module: AutomationModuleDefinition) {
 }
 
 function getBindingResolvedCount(binding: BindingDefinition) {
-  const sourceModule = getSourceModule(binding)
-  if (!sourceModule) return 0
-
-  const runtimeSummary = props.preflightRuntimeState[sourceModule.id]
-  if (!runtimeSummary) return 0
-
-  if (binding.sourceOutputKey === 'text') {
-    return runtimeSummary.textOutputCount
-  }
-
-  if (binding.sourceOutputKey === 'selected') {
-    return runtimeSummary.selectedOutputCount > 0 ? 1 : 0
-  }
-
-  if (binding.sourceOutputKey === 'selected_list') {
-    return runtimeSummary.selectedOutputCount
-  }
-
-  return runtimeSummary.outputCount
+  return getResolvedBindingValueCount(
+    resolveBindingRuntimeValue(binding, props.preflightRuntimeState, props.modules),
+  )
 }
 
 function isDependencyReady(module: AutomationModuleDefinition) {

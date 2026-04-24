@@ -351,6 +351,7 @@ import type {
   BindingDefinition,
   ModuleFormDefinition,
   PreflightModuleDefinition,
+  WorkflowImageAsset,
   WorkflowPreflightRuntimeState,
   WorkflowModuleDefinition,
 } from '../types/workflow'
@@ -359,19 +360,19 @@ import {
   buildMentionItemsFromFormFields,
   renderBindingTemplateAsPlainText,
 } from './workflow-rich-text-utils'
+import {
+  createDemoWorkflowImageAsset,
+  createLocalWorkflowImageAsset,
+  getResolvedBindingValueCount,
+  normalizeWorkflowImageAssetList,
+  resolveBindingRuntimeValue,
+} from '../workflow-runtime-utils'
 
 defineOptions({ name: 'WorkflowPreflightWorkbench' })
 
-interface PreviewImageItem {
-  id: string
-  name: string
-  url: string
-  isObjectUrl: boolean
-}
-
 interface ModuleRuntimeState {
   values: Record<string, unknown>
-  outputImages: PreviewImageItem[]
+  outputImages: WorkflowImageAsset[]
   selectedOutputImageIds: string[]
 }
 
@@ -442,14 +443,23 @@ const activeModuleMentionItems = computed(() =>
 const preflightRuntimeState = computed<WorkflowPreflightRuntimeState>(() =>
   preflightModules.value.reduce<WorkflowPreflightRuntimeState>((acc, module) => {
     const state = moduleStates[module.id]
-    const outputCount = state?.outputImages.length || 0
-    const selectedOutputCount = state?.selectedOutputImageIds.length || 0
-    const textOutputCount = module.output.valueType === 'text' && getModuleTextOutput(module).trim() ? 1 : 0
+    const outputImages = normalizeWorkflowImageAssetList(state?.outputImages)
+    const selectedIdSet = new Set(state?.selectedOutputImageIds || [])
+    const selectedOutputImages = outputImages.filter(image => selectedIdSet.has(image.id))
+    const textOutput = module.output.valueType === 'text'
+      ? getModuleTextOutput(module).trim()
+      : ''
+    const outputCount = outputImages.length
+    const selectedOutputCount = selectedOutputImages.length
+    const textOutputCount = textOutput ? 1 : 0
 
     acc[module.id] = {
       outputCount,
       selectedOutputCount,
       textOutputCount,
+      outputImages,
+      selectedOutputImages,
+      textOutput,
     }
 
     return acc
@@ -571,14 +581,14 @@ function cleanupModuleState(state: ModuleRuntimeState) {
 
 function cleanupStateValue(value: unknown) {
   if (Array.isArray(value)) {
-    value.forEach(item => revokePreviewImage(item as PreviewImageItem))
+    value.forEach(item => revokePreviewImage(item as WorkflowImageAsset))
     return
   }
 
-  revokePreviewImage(value as PreviewImageItem)
+  revokePreviewImage(value as WorkflowImageAsset)
 }
 
-function revokePreviewImage(image: PreviewImageItem | null | undefined) {
+function revokePreviewImage(image: WorkflowImageAsset | null | undefined) {
   if (!image?.url || !image.isObjectUrl) return
   URL.revokeObjectURL(image.url)
 }
@@ -686,13 +696,7 @@ function hasSelectedModuleOutputImages(module: PreflightModuleDefinition) {
 }
 
 function normalizePreviewImageList(value: unknown) {
-  return Array.isArray(value)
-    ? value.filter(isPreviewImageItem)
-    : []
-}
-
-function isPreviewImageItem(value: unknown): value is PreviewImageItem {
-  return Boolean(value && typeof value === 'object' && 'url' in value && 'id' in value)
+  return normalizeWorkflowImageAssetList(value)
 }
 
 function resolveFieldTypeLabel(field: ModuleFormDefinition) {
@@ -893,16 +897,11 @@ function handleGenerateModule(module: PreflightModuleDefinition) {
   ElMessage.success(`已根据模板生成 ${state.outputImages.length} 张演示结果`)
 }
 
-function createPreviewImage(file: File): PreviewImageItem {
-  return {
-    id: `${Date.now()}-${Math.random().toString(16).slice(2)}`,
-    name: file.name || 'image',
-    url: URL.createObjectURL(file),
-    isObjectUrl: true,
-  }
+function createPreviewImage(file: File) {
+  return createLocalWorkflowImageAsset(file)
 }
 
-function createGeneratedPreviewImage(module: PreflightModuleDefinition, index: number): PreviewImageItem {
+function createGeneratedPreviewImage(module: PreflightModuleDefinition, index: number) {
   const order = index + 1
   const svg = `
     <svg xmlns="http://www.w3.org/2000/svg" width="960" height="1200" viewBox="0 0 960 1200">
@@ -926,12 +925,14 @@ function createGeneratedPreviewImage(module: PreflightModuleDefinition, index: n
     </svg>
   `.trim()
 
-  return {
+  return createDemoWorkflowImageAsset({
     id: `generated-${module.id}-${order}-${Date.now()}`,
     name: `${module.title}-${order}.svg`,
     url: `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`,
-    isObjectUrl: false,
-  }
+    description: `演示结果 #${order}`,
+    variantIndex: order,
+    sourceTitle: module.title,
+  }) as WorkflowImageAsset
 }
 
 function resolveAspectRatioHint(module: PreflightModuleDefinition) {
@@ -950,7 +951,7 @@ function escapeSvgText(value: string) {
     .replace(/'/g, '&#39;')
 }
 
-function openImagePreview(list: PreviewImageItem[], targetId?: string) {
+function openImagePreview(list: WorkflowImageAsset[], targetId?: string) {
   const previewList = normalizePreviewImageList(list)
   if (!previewList.length) return
 
@@ -1029,22 +1030,9 @@ function hasSatisfiedDependencies(module: PreflightModuleDefinition) {
 }
 
 function getBindingResolvedCount(binding: BindingDefinition) {
-  const sourceModule = preflightModules.value.find(item => item.id === binding.sourceModuleId)
-  if (!sourceModule) return 0
-
-  if (binding.sourceOutputKey === 'text') {
-    return getModuleTextOutput(sourceModule).trim() ? 1 : 0
-  }
-
-  if (binding.sourceOutputKey === 'selected') {
-    return getModuleSelectedOutputImages(sourceModule)[0] ? 1 : 0
-  }
-
-  if (binding.sourceOutputKey === 'selected_list') {
-    return getModuleSelectedOutputImages(sourceModule).length
-  }
-
-  return getModuleOutputImages(sourceModule).length
+  return getResolvedBindingValueCount(
+    resolveBindingRuntimeValue(binding, preflightRuntimeState.value, props.modules),
+  )
 }
 </script>
 
