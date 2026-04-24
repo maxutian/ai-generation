@@ -118,6 +118,29 @@
               <el-tag size="small" :type="getStatusType(module)">
                 {{ getStatusText(module) }}
               </el-tag>
+              <el-tag
+                v-if="!readonly && !canIncludeModuleInFinalConfirmation(module)"
+                size="small"
+                type="info"
+              >
+                不汇入确认列
+              </el-tag>
+              <el-tag
+                v-else-if="!readonly && !isModuleSelectable(module)"
+                size="small"
+                type="info"
+              >
+                仅展示结果
+              </el-tag>
+              <el-button
+                v-if="!readonly && isModuleSelectable(module) && getModuleImages(module.id).length"
+                size="small"
+                plain
+                :disabled="areAllModuleImagesSelected(module)"
+                @click="selectAllModuleImages(module)"
+              >
+                {{ areAllModuleImagesSelected(module) ? '已全选' : '一键选中' }}
+              </el-button>
               <el-button
                 v-if="!readonly"
                 size="small"
@@ -153,6 +176,7 @@
               v-for="image in getModuleImages(module.id)"
               :key="image.id"
               class="result-card auto-shot-image-card"
+              :class="{ 'result-card--selected': !readonly && isImageSelected(image) }"
             >
               <div class="result-img-wrap result-img-wrap--portrait">
                 <img :src="image.url" loading="lazy" />
@@ -187,6 +211,28 @@
 
               <div class="auto-shot-image-card-foot">
                 <span class="auto-shot-image-card-source">{{ module.title }}</span>
+                <el-button
+                  v-if="!readonly && isModuleSelectable(module)"
+                  size="small"
+                  class="auto-shot-pick-btn"
+                  :type="isImageSelected(image) ? 'success' : 'primary'"
+                  :plain="!isImageSelected(image)"
+                  @click.stop="toggleImageSelection(module, image)"
+                >
+                  {{ isImageSelected(image) ? '已选中' : '加入确认列' }}
+                </el-button>
+                <span
+                  v-else-if="!readonly && !canIncludeModuleInFinalConfirmation(module)"
+                  class="auto-shot-image-card-note"
+                >
+                  该结果不汇入确认列
+                </span>
+                <span
+                  v-else-if="!readonly"
+                  class="auto-shot-image-card-note"
+                >
+                  该结果仅展示，不支持加入确认列
+                </span>
                 <span class="auto-shot-image-card-index">第 {{ image.variantIndex }} 张</span>
               </div>
             </div>
@@ -265,6 +311,7 @@ import type {
   AutomationModuleDefinition,
   BindingDefinition,
   PreflightModuleDefinition,
+  WorkflowConfirmationMaterial,
   WorkflowImageAsset,
   WorkflowModuleDefinition,
   WorkflowPreflightRuntimeState,
@@ -272,6 +319,7 @@ import type {
 } from '../types/workflow'
 import {
   buildWorkflowDetailKey,
+  convertAutomationResultsToConfirmationMaterials,
   createOssWorkflowImageAsset,
   ensureWorkflowImageAssetsOnOss,
   getResolvedBindingValueCount,
@@ -302,15 +350,18 @@ interface AutomationModuleRuntimeState {
 const props = withDefaults(defineProps<{
   modules: WorkflowModuleDefinition[]
   preflightRuntimeState?: WorkflowPreflightRuntimeState
+  selectedImageIds?: string[]
   readonly?: boolean
 }>(), {
   preflightRuntimeState: () => ({}),
+  selectedImageIds: () => [],
   readonly: true,
 })
 
 const emit = defineEmits<{
   (event: 'edit-module', module: AutomationModuleDefinition): void
   (event: 'delete-module', module: AutomationModuleDefinition): void
+  (event: 'selection-change', materials: WorkflowConfirmationMaterial[]): void
 }>()
 
 const queueStore = useGenerateQueueStore()
@@ -336,6 +387,10 @@ const automationModules = computed(() =>
     .sort((left, right) => left.order - right.order),
 )
 
+const selectedImageIdSet = computed(() =>
+  new Set((Array.isArray(props.selectedImageIds) ? props.selectedImageIds : []).filter(Boolean)),
+)
+
 const activeModule = computed(() =>
   automationModules.value.find(module => module.id === activeModuleId.value) || automationModules.value[0] || null,
 )
@@ -358,6 +413,25 @@ const hasAnyAutomationTasksInFlight = computed(() =>
 
 const isPreparingAnyModule = computed(() =>
   automationModules.value.some(module => isPreparingModule(module.id)),
+)
+
+const allSelectableConfirmationMaterials = computed(() =>
+  automationModules.value.flatMap(module =>
+    isModuleSelectable(module) ? getModuleConfirmationMaterials(module) : [],
+  ),
+)
+
+const selectedImageIdsSignature = computed(() =>
+  (Array.isArray(props.selectedImageIds) ? props.selectedImageIds : [])
+    .filter(Boolean)
+    .join('|'),
+)
+
+const availableSelectableImageIdsSignature = computed(() =>
+  allSelectableConfirmationMaterials.value
+    .map(material => material.id)
+    .filter(Boolean)
+    .join('|'),
 )
 
 const activeTaskProgress = computed(() =>
@@ -443,6 +517,14 @@ watch(
     }
   },
   { immediate: true, deep: true },
+)
+
+watch(
+  [availableSelectableImageIdsSignature, selectedImageIdsSignature],
+  () => {
+    syncSelectionWithAvailableImages()
+  },
+  { immediate: true },
 )
 
 function isPreflightModule(module: WorkflowModuleDefinition): module is PreflightModuleDefinition {
@@ -595,6 +677,14 @@ function isRunnableModule(module: AutomationModuleDefinition) {
   return !hasDeletedDependencies(module) && isDependencyReady(module)
 }
 
+function canIncludeModuleInFinalConfirmation(module: AutomationModuleDefinition) {
+  return module.result?.includeInFinalConfirmation !== false
+}
+
+function isModuleSelectable(module: AutomationModuleDefinition) {
+  return canIncludeModuleInFinalConfirmation(module) && module.result?.selectable !== false
+}
+
 function getModuleTask(moduleId: string) {
   const taskId = getModuleState(moduleId).taskId
   if (!taskId) return null
@@ -628,6 +718,70 @@ function getModuleImages(moduleId: string) {
 
 function getModuleDescription(moduleId: string) {
   return getModuleState(moduleId).description
+}
+
+function getModuleConfirmationMaterials(module: AutomationModuleDefinition) {
+  return convertAutomationResultsToConfirmationMaterials(module, getModuleImages(module.id))
+}
+
+function buildSelectedConfirmationMaterials(selectedIds = props.selectedImageIds) {
+  const selectedIdSet = new Set((Array.isArray(selectedIds) ? selectedIds : []).filter(Boolean))
+  return allSelectableConfirmationMaterials.value.filter(material => selectedIdSet.has(material.id))
+}
+
+function emitSelectionChange(selectedIds = props.selectedImageIds) {
+  emit('selection-change', buildSelectedConfirmationMaterials(selectedIds))
+}
+
+function isImageSelected(image: AutomationResultImage | null | undefined) {
+  return Boolean(image?.id && selectedImageIdSet.value.has(image.id))
+}
+
+function toggleImageSelection(module: AutomationModuleDefinition, image: AutomationResultImage) {
+  if (!isModuleSelectable(module) || !image?.id) return
+
+  const nextSelectedIds = new Set(selectedImageIdSet.value)
+  if (nextSelectedIds.has(image.id)) {
+    nextSelectedIds.delete(image.id)
+  } else {
+    nextSelectedIds.add(image.id)
+  }
+
+  emitSelectionChange(Array.from(nextSelectedIds))
+}
+
+function areAllModuleImagesSelected(module: AutomationModuleDefinition) {
+  const materials = isModuleSelectable(module) ? getModuleConfirmationMaterials(module) : []
+  return Boolean(materials.length && materials.every(material => selectedImageIdSet.value.has(material.id)))
+}
+
+function selectAllModuleImages(module: AutomationModuleDefinition) {
+  if (!isModuleSelectable(module)) return
+
+  const nextSelectedIds = new Set(selectedImageIdSet.value)
+  getModuleConfirmationMaterials(module).forEach(material => {
+    if (material.id) {
+      nextSelectedIds.add(material.id)
+    }
+  })
+
+  emitSelectionChange(Array.from(nextSelectedIds))
+}
+
+function syncSelectionWithAvailableImages() {
+  const selectedIds = (Array.isArray(props.selectedImageIds) ? props.selectedImageIds : []).filter(Boolean)
+  if (!selectedIds.length) return
+
+  const availableIdSet = new Set(
+    allSelectableConfirmationMaterials.value
+      .map(material => material.id)
+      .filter(Boolean),
+  )
+  const nextSelectedIds = selectedIds.filter(id => availableIdSet.has(id))
+
+  if (nextSelectedIds.length !== selectedIds.length) {
+    emitSelectionChange(nextSelectedIds)
+  }
 }
 
 function getStatusText(module: AutomationModuleDefinition) {
@@ -1249,6 +1403,12 @@ async function handleDeleteModule(module: AutomationModuleDefinition) {
   border-radius: var(--radius-md);
   border: 1px solid var(--card-border);
   background: #fff;
+  transition: transform var(--transition-base), box-shadow var(--transition-base), border-color var(--transition-base);
+}
+
+.result-card--selected {
+  border-color: rgba(16, 185, 129, 0.42);
+  box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.16);
 }
 
 .result-img-wrap {
@@ -1296,6 +1456,11 @@ async function handleDeleteModule(module: AutomationModuleDefinition) {
   transform: translateY(0);
 }
 
+.result-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--card-shadow-hover);
+}
+
 .overlay-actions {
   display: flex;
   gap: 8px;
@@ -1331,20 +1496,32 @@ async function handleDeleteModule(module: AutomationModuleDefinition) {
 
 .auto-shot-image-card-foot {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 10px 12px;
-  font-size: 12px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding: 10px 12px 12px;
 }
 
 .auto-shot-image-card-source {
   min-width: 0;
   color: var(--text-secondary);
   font-weight: 600;
+  font-size: 12px;
 }
 
 .auto-shot-image-card-index {
+  color: var(--text-placeholder);
+  font-size: 11px;
+}
+
+.auto-shot-pick-btn {
+  width: 100%;
+  margin: 0;
+}
+
+.auto-shot-image-card-note {
+  font-size: 11px;
+  line-height: 1.5;
   color: var(--text-placeholder);
 }
 

@@ -4,7 +4,7 @@
 
       <div class="final-image-panel-head">
         <div class="final-image-panel-head-left">
-          <span class="final-image-panel-title">最终图片确认</span>
+          <span class="final-image-panel-title">{{ panelTitle }}</span>
         </div>
         <el-tag size="small" :type="hasMaterials ? 'success' : 'info'">
           {{ materialList.length }} 张
@@ -50,7 +50,7 @@
       </div>
 
       <div v-else class="final-image-empty">
-        请在前置图确认栏或自动化生图栏点击“加入详情图”
+        {{ emptyStateText }}
       </div>
     </div>
 
@@ -80,6 +80,14 @@ const props = defineProps({
     type: Array,
     default: () => [],
   },
+  title: {
+    type: String,
+    default: '最终图片确认',
+  },
+  emptyText: {
+    type: String,
+    default: '请在前置图确认栏或自动化生图栏点击“加入详情图”',
+  },
   downloading: {
     type: Boolean,
     default: false,
@@ -90,6 +98,11 @@ const emit = defineEmits(['preview', 'remove', 'download'])
 
 const materialList = computed(() => (Array.isArray(props.materials) ? props.materials : []))
 const hasMaterials = computed(() => materialList.value.length > 0)
+const panelTitle = computed(() => String(props.title || '最终图片确认').trim() || '最终图片确认')
+const emptyStateText = computed(() =>
+  String(props.emptyText || '请在前置图确认栏或自动化生图栏点击“加入详情图”').trim()
+  || '请在前置图确认栏或自动化生图栏点击“加入详情图”'
+)
 
 function isFrontSource(sourceKey) {
   return String(sourceKey || '').startsWith('detail-tab:')
