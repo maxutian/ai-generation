@@ -45,6 +45,7 @@ const componentRouteNameMap = {
   'image/studio': 'ImageStudio',
   'image/history': 'ImageHistory',
   'image/promptGen': 'PromptGen',
+  'design/workflows/editor': 'WorkflowEditorPage',
   'design/workflows/marketplace': 'WorkflowMarketplacePage',
   'design/workflows/runtime': 'WorkflowRuntimePage',
   'prompt/history': 'PromptHistory',
@@ -149,7 +150,11 @@ export const useAuthStore = defineStore('auth', {
           path:      route.path,
           name:      resolveRouteName(route),
           component: componentMap[route.component],
-          meta:      { title: route.title, hidden: route.hidden },
+          meta:      {
+            title: route.title,
+            hidden: route.hidden,
+            viewKey: route.component,
+          },
         }))
 
       if (children.length > 0) {
@@ -176,6 +181,7 @@ export const useAuthStore = defineStore('auth', {
         path:  this.homePath,
         name:  homeRoute ? resolveRouteName(homeRoute) : '',
         title: homeMenu?.title || '首页',
+        viewKey: homeRoute?.component || '',
       })
     },
 
