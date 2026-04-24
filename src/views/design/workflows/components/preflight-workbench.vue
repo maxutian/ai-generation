@@ -882,7 +882,12 @@ function handleGenerateModule(module: PreflightModuleDefinition) {
   if (props.readonly || module.output.supportsGeneration === false) return
 
   if (!hasSatisfiedDependencies(module)) {
-    ElMessage.warning('请先补齐当前模块依赖项')
+    const blockedLabels = getUnsatisfiedDependencyLabels(module)
+    ElMessage.warning(
+      blockedLabels.length
+        ? `请先补齐依赖项：${blockedLabels.join('、')}`
+        : '请先补齐当前模块依赖项',
+    )
     return
   }
 
@@ -1029,10 +1034,33 @@ function hasSatisfiedDependencies(module: PreflightModuleDefinition) {
   return module.bindings.every(binding => getBindingResolvedCount(binding) > 0)
 }
 
+function getUnsatisfiedDependencyLabels(module: PreflightModuleDefinition) {
+  return Array.from(new Set(
+    module.bindings.flatMap(binding =>
+      getBindingResolvedCount(binding) > 0 ? [] : [getBindingBlockedLabel(binding)],
+    ),
+  ))
+}
+
 function getBindingResolvedCount(binding: BindingDefinition) {
   return getResolvedBindingValueCount(
     resolveBindingRuntimeValue(binding, preflightRuntimeState.value, props.modules),
   )
+}
+
+function getBindingBlockedLabel(binding: BindingDefinition) {
+  const resolved = resolveBindingRuntimeValue(binding, preflightRuntimeState.value, props.modules)
+
+  if (resolved.status === 'demo-only') {
+    return `${resolved.sourceModuleTitle}（演示图不可用）`
+  }
+
+  const sourceModule = preflightModules.value.find(item => item.id === binding.sourceModuleId)
+  if (sourceModule) {
+    return sourceModule.title
+  }
+
+  return `${binding.label || binding.key}（已删除）`
 }
 </script>
 

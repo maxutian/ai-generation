@@ -177,6 +177,14 @@ export function normalizeWorkflowImageAssetList(list: unknown): WorkflowImageAss
   }, [])
 }
 
+export function isWorkflowReferenceableImageAsset(asset: WorkflowImageAsset | null | undefined) {
+  return Boolean(asset && asset.sourceType !== 'demo')
+}
+
+export function filterWorkflowReferenceableImageAssets(assets: WorkflowImageAsset[] = []) {
+  return normalizeWorkflowImageAssetList(assets).filter(isWorkflowReferenceableImageAsset)
+}
+
 export function createLocalWorkflowImageAsset(file: File, asset: Partial<WorkflowImageAsset> = {}) {
   return normalizeWorkflowImageAsset({
     ...asset,
@@ -233,7 +241,7 @@ export async function ensureWorkflowImageAssetOnOss(asset: WorkflowImageAsset) {
 }
 
 export async function ensureWorkflowImageAssetsOnOss(assets: WorkflowImageAsset[] = []) {
-  const normalizedAssets = normalizeWorkflowImageAssetList(assets).filter(asset => asset.sourceType !== 'demo')
+  const normalizedAssets = filterWorkflowReferenceableImageAssets(assets)
   const resolvedAssets = await Promise.all(
     normalizedAssets.map(asset => ensureWorkflowImageAssetOnOss(asset)),
   )
@@ -256,6 +264,7 @@ export function resolveBindingRuntimeValue(
   const runtimeSummary = getRuntimeSummary(runtimeState, binding.sourceModuleId)
 
   let textValue = ''
+  let rawImageAssets: WorkflowImageAsset[] = []
   let imageAssets: WorkflowImageAsset[] = []
   let count = 0
 
@@ -263,20 +272,25 @@ export function resolveBindingRuntimeValue(
     textValue = String(runtimeSummary?.textOutput || '').trim()
     count = textValue ? 1 : Number(runtimeSummary?.textOutputCount || 0)
   } else if (binding.sourceOutputKey === 'selected') {
-    imageAssets = normalizeWorkflowImageAssetList(runtimeSummary?.selectedOutputImages).slice(0, 1)
-    count = imageAssets.length || (runtimeSummary?.selectedOutputCount ? 1 : 0)
+    rawImageAssets = normalizeWorkflowImageAssetList(runtimeSummary?.selectedOutputImages).slice(0, 1)
+    imageAssets = filterWorkflowReferenceableImageAssets(rawImageAssets)
+    count = imageAssets.length
   } else if (binding.sourceOutputKey === 'selected_list') {
-    imageAssets = normalizeWorkflowImageAssetList(runtimeSummary?.selectedOutputImages)
-    count = imageAssets.length || Number(runtimeSummary?.selectedOutputCount || 0)
+    rawImageAssets = normalizeWorkflowImageAssetList(runtimeSummary?.selectedOutputImages)
+    imageAssets = filterWorkflowReferenceableImageAssets(rawImageAssets)
+    count = imageAssets.length
   } else {
-    imageAssets = normalizeWorkflowImageAssetList(runtimeSummary?.outputImages)
-    count = imageAssets.length || Number(runtimeSummary?.outputCount || 0)
+    rawImageAssets = normalizeWorkflowImageAssetList(runtimeSummary?.outputImages)
+    imageAssets = filterWorkflowReferenceableImageAssets(rawImageAssets)
+    count = imageAssets.length
   }
 
   const status = !sourceModule
     ? 'deleted'
     : count > 0
       ? 'ready'
+      : rawImageAssets.length > 0
+        ? 'demo-only'
       : 'missing'
 
   return {

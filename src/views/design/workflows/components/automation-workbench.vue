@@ -310,7 +310,7 @@ function getDependencyLabels(module: AutomationModuleDefinition) {
 
 function getMissingDependencyLabels(module: AutomationModuleDefinition) {
   const labels = module.bindings.flatMap(binding =>
-    getBindingResolvedCount(binding) > 0 ? [] : [getBindingLabel(binding)],
+    getBindingResolvedCount(binding) > 0 ? [] : [getBindingBlockedLabel(binding)],
   )
 
   return Array.from(new Set(labels))
@@ -403,6 +403,16 @@ function getBindingResolvedCount(binding: BindingDefinition) {
   return getResolvedBindingValueCount(
     resolveBindingRuntimeValue(binding, props.preflightRuntimeState, props.modules),
   )
+}
+
+function getBindingBlockedLabel(binding: BindingDefinition) {
+  const resolved = resolveBindingRuntimeValue(binding, props.preflightRuntimeState, props.modules)
+
+  if (resolved.status === 'demo-only') {
+    return `${resolved.sourceModuleTitle}（演示图不可作为参考图）`
+  }
+
+  return getBindingLabel(binding)
 }
 
 function isDependencyReady(module: AutomationModuleDefinition) {

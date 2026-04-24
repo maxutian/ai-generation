@@ -55,7 +55,7 @@ export interface WorkflowConfirmationMaterial {
   sourceTitle: string
 }
 
-export type WorkflowBindingResolutionStatus = 'ready' | 'missing' | 'deleted'
+export type WorkflowBindingResolutionStatus = 'ready' | 'missing' | 'deleted' | 'demo-only'
 
 /**
  * Resolved binding payload consumed by runtime dependency checks and prompt rendering.
