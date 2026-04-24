@@ -3,7 +3,7 @@
     <div class="workflow-marketplace-head">
       <div class="workflow-marketplace-title">
         <h2>模板广场</h2>
-        <p>统一查看、删除和使用已保存的 workflow 模板。</p>
+        <p>统一查看、编辑、删除和使用已保存的 workflow 模板。</p>
       </div>
 
       <div class="workflow-marketplace-actions">
@@ -28,7 +28,7 @@
         stripe
         empty-text="当前还没有可用模板"
       >
-        <el-table-column label="模板名" min-width="260">
+        <el-table-column label="模板名" min-width="160">
           <template #default="{ row }">
             <div class="workflow-marketplace-name-cell">
               <el-button
@@ -52,10 +52,13 @@
           </template>
         </el-table-column>
 
-        <el-table-column label="操作" width="180" align="center" fixed="right">
+        <el-table-column label="操作" width="360" align="center" fixed="right">
           <template #default="{ row }">
             <el-button text type="primary" @click="handleUseTemplate(row)">
               使用模板
+            </el-button>
+            <el-button text type="primary" @click="handleEditTemplate(row)">
+              编辑模板
             </el-button>
             <el-button text type="danger" @click="handleDeleteTemplate(row)">
               删除

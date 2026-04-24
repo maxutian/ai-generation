@@ -355,6 +355,7 @@ import type {
 } from '../types/workflow'
 import {
   buildMentionItemsFromBindings,
+  buildMentionItemsFromFormFields,
   renderBindingTemplateAsPlainText,
 } from './workflow-rich-text-utils'
 
@@ -587,7 +588,7 @@ function getModuleTextOutput(module: PreflightModuleDefinition) {
 function getModuleTextOutputSummary(module: PreflightModuleDefinition) {
   const text = renderBindingTemplateAsPlainText(
     getModuleTextOutput(module),
-    buildMentionItemsFromBindings(module.bindings, props.modules),
+    buildModuleRuntimeMentionItems(module),
   ).trim()
 
   if (text) {
@@ -603,6 +604,13 @@ function getModuleTextOutputSummary(module: PreflightModuleDefinition) {
   }
 
   return `点击后填写${module.title}`
+}
+
+function buildModuleRuntimeMentionItems(module: PreflightModuleDefinition) {
+  return [
+    ...buildMentionItemsFromBindings(module.bindings, props.modules),
+    ...buildMentionItemsFromFormFields(getInputFields(module)),
+  ]
 }
 
 function getFieldImageList(moduleId: string, field: ModuleFormDefinition) {

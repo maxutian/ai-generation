@@ -145,7 +145,7 @@
               placeholder="填写内置 prompt，用于提取文字或生成图片。"
             />
             <div v-if="preflightPromptMentionItems.length" class="workflow-dialog-field-hint">
-              输入 `@` 可插入依赖项引用
+              输入 `@` 可插入依赖项或输入字段
             </div>
           </div>
         </section>
@@ -356,7 +356,10 @@ import type {
   WorkflowModuleDefinition,
   WorkflowModuleType,
 } from '../types/workflow'
-import { buildMentionItemsFromBindings } from './workflow-rich-text-utils'
+import {
+  buildMentionItemsFromBindings,
+  buildMentionItemsFromFormFields,
+} from './workflow-rich-text-utils'
 
 defineOptions({ name: 'WorkflowAddModuleDialog' })
 
@@ -505,7 +508,10 @@ const automationDependencyOptions = computed<PreflightDependencyOption[]>(() => 
 })
 
 const preflightPromptMentionItems = computed(() =>
-  buildMentionItemsFromBindings(buildPreflightBindings(), props.modules),
+  [
+    ...buildMentionItemsFromBindings(buildPreflightBindings(), props.modules),
+    ...buildMentionItemsFromFormFields(buildPreflightFieldMentionDefinitions()),
+  ],
 )
 
 const automationPromptMentionItems = computed(() =>
@@ -647,6 +653,40 @@ function buildPreflightBindings(): BindingDefinition[] {
 
 function buildBindingKey(module: PreflightModuleDefinition, index: number) {
   return `${sanitizeIdentifier(module.title || module.id)}_${index + 1}`
+}
+
+function buildPreflightFieldMentionDefinitions() {
+  return preflightForm.fields
+    .map((field, index) => ({
+      bindKey: field.key.trim(),
+      label: field.label.trim() || `字段 ${index + 1}`,
+      type: resolveDraftFieldFormType(field),
+      valueType: resolveDraftFieldValueType(field),
+      description: `引用当前模块输入项「${field.label.trim() || `字段 ${index + 1}`}」`,
+    }))
+    .filter(field => field.bindKey)
+}
+
+function resolveDraftFieldFormType(field: PreflightFieldDraft): ModuleFormDefinition['type'] {
+  if (field.type === 'image') {
+    return Math.max(1, Number(field.maxItems) || 1) > 1
+      ? 'image_list_upload'
+      : 'image_upload'
+  }
+
+  if (field.type === 'number') return 'number_input'
+  return 'text_input'
+}
+
+function resolveDraftFieldValueType(field: PreflightFieldDraft): ModuleFormDefinition['valueType'] {
+  if (field.type === 'image') {
+    return Math.max(1, Number(field.maxItems) || 1) > 1
+      ? 'image_list'
+      : 'image'
+  }
+
+  if (field.type === 'number') return 'number'
+  return 'string'
 }
 
 function buildPreflightFormDefinitions() {
