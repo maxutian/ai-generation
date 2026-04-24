@@ -210,9 +210,20 @@
               </div>
 
               <div class="workflow-dialog-field">
-                <label>图片数量</label>
+                <label>一次性生成图片数量</label>
                 <el-input-number
                   v-model="preflightForm.count"
+                  :min="1"
+                  :step="1"
+                  step-strictly
+                  controls-position="right"
+                />
+              </div>
+
+              <div class="workflow-dialog-field">
+                <label>用户可选图片数量</label>
+                <el-input-number
+                  v-model="preflightForm.selectableCount"
                   :min="1"
                   :step="1"
                   step-strictly
@@ -476,12 +487,12 @@ const automationDependencyOptions = computed(() => {
 })
 
 const preflightPromptMentionItems = computed(() => [
-  ...buildMentionItemsFromBindings(buildPreflightBindings(), props.modules),
+  ...buildMentionItemsFromBindings(buildPreflightBindings(), props.modules, { expandIndexedImages: true }),
   ...buildMentionItemsFromFormFields(buildPreflightFieldMentionDefinitions()),
 ])
 
 const automationPromptMentionItems = computed(() =>
-  buildMentionItemsFromBindings(buildAutomationBindings(), props.modules),
+  buildMentionItemsFromBindings(buildAutomationBindings(), props.modules, { expandIndexedImages: true }),
 )
 
 function isPreflightModule(module) {
@@ -628,6 +639,7 @@ function buildPreflightFieldMentionDefinitions() {
       label: field.label.trim() || `字段 ${index + 1}`,
       type: resolveDraftFieldFormType(field),
       valueType: resolveDraftFieldValueType(field),
+      maxItems: Math.max(1, Number(field.maxItems) || 1),
       description: `引用当前模块输入项「${field.label.trim() || `字段 ${index + 1}`}」`,
     }))
     .filter(field => field.bindKey)
@@ -731,10 +743,12 @@ function buildPreflightOutputDefinition() {
     }
   }
 
-  const isSingle = preflightForm.count === 1
+  const selectableCount = normalizePreflightSelectableCount(preflightForm.selectableCount)
+  const isSingle = selectableCount === 1
   return {
     valueType: 'image_list',
     selectionMode: isSingle ? 'single' : 'multi',
+    selectableCount,
     supportsGeneration: preflightForm.supportsGeneration,
     allowManualUpload: preflightForm.allowManualUpload,
     exposeOutputs: isSingle
@@ -841,6 +855,10 @@ function validatePreflightForm() {
     if (!Number.isFinite(Number(preflightForm.count)) || Number(preflightForm.count) < 1) {
       return '图片数量至少为 1'
     }
+
+    if (!Number.isFinite(Number(preflightForm.selectableCount)) || Number(preflightForm.selectableCount) < 1) {
+      return '用户可选图片数量至少为 1'
+    }
   }
 
   return ''
@@ -891,6 +909,7 @@ function createEmptyPreflightDialogState() {
     aspectRatio: '1:1',
     resolution: '1K',
     count: 1,
+    selectableCount: 1,
   }
 }
 
@@ -922,6 +941,7 @@ function applyPreflightDialogState(nextState) {
   preflightForm.aspectRatio = nextState.aspectRatio
   preflightForm.resolution = nextState.resolution
   preflightForm.count = nextState.count
+  preflightForm.selectableCount = nextState.selectableCount
 }
 
 function applyAutomationDialogState(nextState) {
@@ -956,6 +976,7 @@ function createPreflightDialogStateFromModule(module) {
     aspectRatio: module.generate?.aspectRatio || '1:1',
     resolution: module.generate?.resolution || '1K',
     count: Math.max(1, Number(module.generate?.count) || 1),
+    selectableCount: resolvePreflightSelectableCountFromModule(module),
   }
 }
 
@@ -988,6 +1009,30 @@ function getDraftFieldMaxItems(field) {
   return field.type === 'image_upload' ? 1 : Math.max(1, Number(field.maxItems) || 1)
 }
 
+function normalizePreflightSelectableCount(value) {
+  const numeric = Number(value)
+
+  if (!Number.isFinite(numeric) || numeric < 1) {
+    return 1
+  }
+
+  return Math.max(1, numeric)
+}
+
+function resolvePreflightSelectableCountFromModule(module) {
+  const configuredCount = Number(module.output?.selectableCount)
+
+  if (Number.isFinite(configuredCount) && configuredCount >= 1) {
+    return normalizePreflightSelectableCount(configuredCount)
+  }
+
+  if (module.output?.selectionMode === 'single') {
+    return 1
+  }
+
+  return Math.max(1, Number(module.generate?.count) || 1)
+}
+
 function createModuleId() {
   return crypto.randomUUID()
 }
@@ -1005,6 +1050,25 @@ watch(
   value => {
     if (value !== 'image') {
       preflightForm.allowManualUpload = false
+    }
+  },
+)
+
+watch(
+  () => preflightForm.count,
+  (value, previousValue) => {
+    if (preflightForm.outputType !== 'image') return
+
+    const nextCount = Math.max(1, Number(value) || 1)
+    const currentSelectableCount = Number(preflightForm.selectableCount)
+    const previousCount = Math.max(1, Number(previousValue) || 1)
+
+    if (
+      !Number.isFinite(currentSelectableCount)
+      || currentSelectableCount < 1
+      || currentSelectableCount === previousCount
+    ) {
+      preflightForm.selectableCount = nextCount
     }
   },
 )

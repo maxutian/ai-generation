@@ -87,6 +87,23 @@
 
 当输出类型为 `text` 时，弹窗中的“文字输出框”配置的是 `output_text` 的默认值；若管理员预先填写内容，运行时会默认回填该值，用户仍可继续修改。
 
+当输出类型为 `image` 时，弹窗需要同时配置两类数量：
+
+- `generate.count`：该模块一次最多产出多少张结果图
+- `output.selectableCount`：用户在运行态最多可从结果区选中多少张图
+
+其中：
+
+- `output.selectableCount === 1` 时，模块额外暴露 `selected` 单图通道
+- `output.selectableCount > 1` 时，模块暴露 `selected_list` 多图通道
+- `output.selectableCount` 可以大于单次 `generate.count`，用于支持跨多轮累计结果时选择更多图片
+- 老模块若没有显式保存 `output.selectableCount`，编辑时按历史行为回退为“等于图片数量”
+
+运行态上传规则也跟随配置：
+
+- 图片输入字段一次可选择的上传张数由字段自身 `maxItems` 决定
+- 手动上传结果图一次可选择的上传张数由 `generate.count` 决定
+
 ### 3.3 automation 模块
 
 `automation` 模块用于中列，支持：
@@ -132,6 +149,11 @@
 - `all_results`：上游模块当前全部结果图
 - `text`：上游文本输出
 
+补充规则：
+
+- `selected` 仅在 `output.selectableCount === 1` 时可作为优先绑定输出
+- `selected_list` 返回的是当前用户已选结果，数量上限由 `output.selectableCount` 控制
+
 ### 4.3 运行态依赖判定
 
 运行时不再只看“数量是否大于 0”，而是解析真实输出内容。当前依赖解析状态固定为：
@@ -157,15 +179,22 @@
 - `{{binding.xxx}}`
 - `{{field.xxx}}`
 
+多图场景下，编辑器还支持显式引用单张图片：
+
+- `{{binding.xxx:1}}`
+- `{{field.xxx:1}}`
+
 说明：
 
 - `binding` token 引用上游模块输出
 - `field` token 引用当前前置模块表单输入
+- `:N` 表示引用第 `N` 张图片；对应的 `@` 候选会显示为“模块名N”或“字段名N”
 
 图片类 token 在最终 prompt 中不会直接展开成 URL，而是替换成稳定文案：
 
-- binding 图片引用：`参考图N（模块名）`
-- field 图片引用：`输入图N（字段名）`
+- 单图引用或显式 `:N` 引用：`参考图N` / `输入图N`
+- 未显式带 `:N` 的多图引用：会按顺序展开成 `参考图1、参考图2、参考图3...` 或 `输入图1、输入图2、输入图3...`
+- 同一个图片 token 在同一条 prompt 里重复出现时，会复用第一次生成的那组标签，不会重新编号
 
 文本类 token 会直接替换成运行态字符串值；若 token 对应值不存在，则记入 `missingTokens`，阻塞真实生成。
 

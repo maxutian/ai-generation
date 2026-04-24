@@ -93,6 +93,7 @@
             class="workflow-detail-selected-preview workflow-detail-upload"
             :auto-upload="false"
             accept="image/*"
+            :multiple="resolveOutputMaxItems(module) > 1"
             :show-file-list="false"
             :on-change="file => handleOutputImageUpload(module, file)"
           >
@@ -146,71 +147,53 @@
             </div>
 
             <div v-if="isImageField(field)" class="workflow-upload-field">
-              <el-upload
-                v-if="!props.readonly"
-                v-show="!getFieldImageList(activeModule.id, field).length"
-                class="workflow-upload-trigger"
-                :auto-upload="false"
-                accept="image/*"
-                :show-file-list="false"
-                :on-change="file => handleFieldImageUpload(activeModule.id, field, file)"
-              >
-                <div class="workflow-upload-dragger">
-                  <div class="workflow-upload-placeholder">
-                    <div class="workflow-upload-title">{{ field.placeholder || `上传${field.label}` }}</div>
-                    <div class="workflow-upload-desc">
-                      {{ field.description || `支持图片上传，最多 ${getFieldMaxItems(field)} 张` }}
-                    </div>
-                  </div>
+              <div class="workflow-upload-gallery">
+                <div
+                  v-for="(image, index) in getFieldImageList(activeModule.id, field)"
+                  :key="image.id"
+                  class="workflow-upload-thumb"
+                  @click="openImagePreview(getFieldImageList(activeModule.id, field), image.id)"
+                >
+                  <img :src="image.url" :alt="image.name" loading="lazy" />
+                  <div class="workflow-thumb-index">{{ index + 1 }}</div>
+                  <button
+                    v-if="!props.readonly"
+                    type="button"
+                    class="workflow-thumb-remove"
+                    @click.stop="removeFieldImage(activeModule.id, field, image.id)"
+                  >
+                    <el-icon><Close /></el-icon>
+                  </button>
                 </div>
-              </el-upload>
 
-              <div
-                v-else
-                v-show="!getFieldImageList(activeModule.id, field).length"
-                class="workflow-upload-dragger workflow-upload-dragger--disabled"
-              >
-                <div class="workflow-upload-placeholder">
-                  <div class="workflow-upload-title">{{ field.placeholder || `上传${field.label}` }}</div>
-                  <div class="workflow-upload-desc">
-                    {{ field.description || `支持图片上传，最多 ${getFieldMaxItems(field)} 张` }}
+                <el-upload
+                  v-if="!props.readonly && canAppendFieldImages(activeModule.id, field)"
+                  class="workflow-upload-add"
+                  :auto-upload="false"
+                  accept="image/*"
+                  :multiple="isMultiImageField(field)"
+                  :show-file-list="false"
+                  :on-change="file => handleFieldImageUpload(activeModule.id, field, file)"
+                >
+                  <div class="workflow-upload-add-inner">
+                    <el-icon><Plus /></el-icon>
+                    <span>添加</span>
+                  </div>
+                </el-upload>
+
+                <div
+                  v-else-if="props.readonly && canAppendFieldImages(activeModule.id, field)"
+                  class="workflow-upload-add workflow-upload-add--disabled"
+                >
+                  <div class="workflow-upload-add-inner">
+                    <el-icon><Plus /></el-icon>
+                    <span>添加</span>
                   </div>
                 </div>
               </div>
 
-              <div
-                v-if="getFieldImageList(activeModule.id, field).length"
-                class="workflow-uploaded-list"
-              >
-                <div v-if="!props.readonly && canAppendFieldImages(activeModule.id, field)" class="workflow-uploaded-actions">
-                  <el-upload
-                    :auto-upload="false"
-                    accept="image/*"
-                    :show-file-list="false"
-                    :on-change="file => handleFieldImageUpload(activeModule.id, field, file)"
-                  >
-                    <el-button size="small" plain>继续上传</el-button>
-                  </el-upload>
-                </div>
-                <div class="workflow-uploaded-grid">
-                  <div
-                    v-for="(image, index) in getFieldImageList(activeModule.id, field)"
-                    :key="image.id"
-                    class="workflow-upload-thumb"
-                    @click="openImagePreview(getFieldImageList(activeModule.id, field), image.id)"
-                  >
-                    <img :src="image.url" :alt="image.name" loading="lazy" />
-                    <div class="workflow-thumb-index">{{ index + 1 }}</div>
-                    <button
-                      v-if="!props.readonly"
-                      type="button"
-                      class="workflow-thumb-remove"
-                      @click.stop="removeFieldImage(activeModule.id, field, image.id)"
-                    >
-                      <el-icon><Close /></el-icon>
-                    </button>
-                  </div>
-                </div>
+              <div class="workflow-upload-caption">
+                {{ field.description || `支持图片上传，最多 ${getFieldMaxItems(field)} 张` }}
               </div>
             </div>
 
@@ -493,6 +476,10 @@ const previewVisible = ref(false)
 const previewUrlList = ref([])
 const previewIndex = ref(0)
 const moduleStates = reactive({})
+const fieldUploadQueues = reactive({})
+const fieldUploadProcessing = reactive({})
+const outputUploadQueues = reactive({})
+const outputUploadProcessing = reactive({})
 const authStore = useAuthStore()
 
 const preflightModules = computed(() =>
@@ -565,7 +552,13 @@ const activeModuleDependencyLabels = computed(() =>
 )
 
 const activeModuleMentionItems = computed(() =>
-  activeModule.value ? buildMentionItemsFromBindings(activeModule.value.bindings, props.modules) : [],
+  activeModule.value
+    ? buildRuntimeMentionItemsFromBindings(
+        activeModule.value.bindings,
+        props.modules,
+        preflightRuntimeState.value,
+      )
+    : [],
 )
 
 const preflightRuntimeState = computed(() =>
@@ -628,7 +621,10 @@ watch(
 )
 
 onBeforeUnmount(() => {
-  Object.values(moduleStates).forEach(cleanupModuleState)
+  Object.entries(moduleStates).forEach(([moduleId, state]) => {
+    cleanupModuleState(state)
+    cleanupUploadQueues(moduleId)
+  })
 })
 
 function isPreflightModule(module) {
@@ -641,6 +637,7 @@ function syncModuleStates(modules) {
   Object.entries(moduleStates).forEach(([moduleId, state]) => {
     if (moduleIdSet.has(moduleId)) return
     cleanupModuleState(state)
+    cleanupUploadQueues(moduleId)
     delete moduleStates[moduleId]
   })
 
@@ -710,6 +707,19 @@ function cleanupModuleState(state) {
   state.outputImages.forEach(revokePreviewImage)
 }
 
+function cleanupUploadQueues(moduleId) {
+  const modulePrefix = `${moduleId}:`
+
+  Object.keys(fieldUploadQueues).forEach(key => {
+    if (!key.startsWith(modulePrefix)) return
+    delete fieldUploadQueues[key]
+    delete fieldUploadProcessing[key]
+  })
+
+  delete outputUploadQueues[moduleId]
+  delete outputUploadProcessing[moduleId]
+}
+
 function cleanupStateValue(value) {
   if (Array.isArray(value)) {
     value.forEach(item => revokePreviewImage(item))
@@ -722,6 +732,10 @@ function cleanupStateValue(value) {
 function revokePreviewImage(image) {
   if (!image?.url || !image.isObjectUrl) return
   URL.revokeObjectURL(image.url)
+}
+
+function buildFieldUploadQueueKey(moduleId, field) {
+  return `${moduleId}:${field.bindKey}`
 }
 
 function getModuleState(moduleId) {
@@ -783,9 +797,35 @@ function getModuleTextOutputSummary(module) {
 
 function buildModuleRuntimeMentionItems(module) {
   return [
-    ...buildMentionItemsFromBindings(module.bindings, props.modules),
+    ...buildRuntimeMentionItemsFromBindings(module.bindings, props.modules, preflightRuntimeState.value),
     ...buildMentionItemsFromFormFields(getInputFields(module)),
   ]
+}
+
+function buildRuntimeMentionItemsFromBindings(bindings = [], modules = [], runtimeState = {}) {
+  const defaultMentionItems = buildMentionItemsFromBindings(bindings, modules)
+  const defaultMentionItemMap = new Map(defaultMentionItems.map(item => [item.id, item]))
+
+  return bindings.flatMap(binding => {
+    const defaultItem = defaultMentionItemMap.get(binding.key)
+    const resolved = resolveBindingRuntimeValue(binding, runtimeState, modules)
+
+    if (resolved.valueType === 'text' || resolved.imageAssets.length <= 1) {
+      return defaultItem ? [defaultItem] : []
+    }
+
+    const baseLabel = resolved.sourceModuleTitle || defaultItem?.label || binding.label || binding.key
+
+    const indexedMentionItems = resolved.imageAssets.map((_, index) => ({
+      ...(defaultItem || {}),
+      id: `${binding.key}:${index + 1}`,
+      label: `${baseLabel}${index + 1}`,
+      token: `{{binding.${binding.key}:${index + 1}}}`,
+      description: `引用${baseLabel}的第 ${index + 1} 张图片`,
+    }))
+
+    return defaultItem ? [defaultItem, ...indexedMentionItems] : indexedMentionItems
+  })
 }
 
 function getFieldImageList(moduleId, field) {
@@ -890,6 +930,22 @@ function resolveOutputMaxItems(module) {
   return Math.max(1, Number(module.generate?.count) || 1)
 }
 
+function resolveOutputSelectableCount(module) {
+  if (module.output.selectionMode === 'none') return 0
+
+  const configuredCount = Number(module.output.selectableCount)
+
+  if (Number.isFinite(configuredCount) && configuredCount >= 1) {
+    return Math.max(1, configuredCount)
+  }
+
+  if (module.output.selectionMode === 'single') {
+    return 1
+  }
+
+  return resolveOutputMaxItems(module)
+}
+
 function canAppendOutputImages(module) {
   return module.output.allowManualUpload
     && getModuleOutputImages(module).length < resolveOutputMaxItems(module)
@@ -905,6 +961,7 @@ function syncOutputSelection(module, state = getModuleState(module.id), options 
   const autoSelectFirst = Boolean(options.autoSelectFirst)
   const availableIds = new Set(state.outputImages.map(image => image.id))
   const currentSelectedIds = state.selectedOutputImageIds.filter(id => availableIds.has(id))
+  const selectableCount = resolveOutputSelectableCount(module)
 
   if (module.output.selectionMode === 'none') {
     state.selectedOutputImageIds = []
@@ -923,7 +980,7 @@ function syncOutputSelection(module, state = getModuleState(module.id), options 
     return
   }
 
-  state.selectedOutputImageIds = currentSelectedIds
+  state.selectedOutputImageIds = currentSelectedIds.slice(0, selectableCount)
 }
 
 function isOutputImageSelected(module, imageId) {
@@ -934,6 +991,7 @@ function toggleOutputImageSelection(module, imageId) {
   if (module.output.selectionMode === 'none') return
 
   const state = getModuleState(module.id)
+  const selectableCount = resolveOutputSelectableCount(module)
 
   if (module.output.selectionMode === 'single') {
     state.selectedOutputImageIds = [imageId]
@@ -944,6 +1002,11 @@ function toggleOutputImageSelection(module, imageId) {
   if (nextSelectedIds.has(imageId)) {
     nextSelectedIds.delete(imageId)
   } else {
+    if (nextSelectedIds.size >= selectableCount) {
+      ElMessage.warning(`最多选择 ${selectableCount} 张结果图`)
+      return
+    }
+
     nextSelectedIds.add(imageId)
   }
 
@@ -954,12 +1017,22 @@ function toggleOutputImageSelection(module, imageId) {
 
 function getOutputSelectionModeLabel(module) {
   if (module.output.selectionMode === 'single') return '单选结果'
-  if (module.output.selectionMode === 'multi') return '多选结果'
+  if (module.output.selectionMode === 'multi') return `最多选择 ${resolveOutputSelectableCount(module)} 张`
   return '无需选图'
 }
 
 function getOutputSelectionActionText(module, imageId) {
-  if (!isOutputImageSelected(module, imageId)) return '选中'
+  if (!isOutputImageSelected(module, imageId)) {
+    if (
+      module.output.selectionMode === 'multi'
+      && getModuleState(module.id).selectedOutputImageIds.length >= resolveOutputSelectableCount(module)
+    ) {
+      return '已达上限'
+    }
+
+    return '选中'
+  }
+
   return module.output.selectionMode === 'multi' ? '已选中' : '当前选中'
 }
 
@@ -974,7 +1047,8 @@ function buildModuleCardMeta(module) {
   const selectedCount = getModuleSelectedOutputImages(module).length
 
   if (module.output.selectionMode !== 'none' && totalCount) {
-    return `${selectedCount ? `已选 ${selectedCount}` : '待选图'} · ${dependencyText}`
+    const selectableCount = resolveOutputSelectableCount(module)
+    return `${selectedCount ? `已选 ${selectedCount} / ${selectableCount}` : `待选图 / ${selectableCount}`} · ${dependencyText}`
   }
 
   if (totalCount) {
@@ -988,27 +1062,14 @@ async function handleFieldImageUpload(moduleId, field, file) {
   const rawFile = file.raw
   if (!rawFile || !isImageField(field)) return
 
-  const state = getModuleState(moduleId)
-  const currentList = getFieldImageList(moduleId, field)
-  const maxItems = getFieldMaxItems(field)
-
-  if (currentList.length >= maxItems) {
-    ElMessage.warning(`最多上传 ${maxItems} 张图片`)
-    return
+  const queueKey = buildFieldUploadQueueKey(moduleId, field)
+  if (!Array.isArray(fieldUploadQueues[queueKey])) {
+    fieldUploadQueues[queueKey] = []
   }
 
-  try {
-    const nextImage = await createUploadedPreviewImage(rawFile)
-
-    if (!isMultiImageField(field)) {
-      currentList.forEach(revokePreviewImage)
-      state.values[field.bindKey] = [nextImage]
-      return
-    }
-
-    state.values[field.bindKey] = [...currentList, nextImage].slice(0, maxItems)
-  } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : '图片上传失败，请稍后重试')
+  fieldUploadQueues[queueKey].push(rawFile)
+  if (!fieldUploadProcessing[queueKey]) {
+    await processFieldImageUploadQueue(moduleId, field, queueKey)
   }
 }
 
@@ -1028,20 +1089,120 @@ async function handleOutputImageUpload(module, file) {
   const rawFile = file.raw
   if (!rawFile) return
 
-  const state = getModuleState(module.id)
-  const maxItems = resolveOutputMaxItems(module)
-
-  if (state.outputImages.length >= maxItems) {
-    ElMessage.warning(`最多上传 ${maxItems} 张结果图`)
-    return
+  if (!Array.isArray(outputUploadQueues[module.id])) {
+    outputUploadQueues[module.id] = []
   }
 
+  outputUploadQueues[module.id].push(rawFile)
+  if (!outputUploadProcessing[module.id]) {
+    await processOutputImageUploadQueue(module)
+  }
+}
+
+async function processFieldImageUploadQueue(moduleId, field, queueKey) {
+  fieldUploadProcessing[queueKey] = true
+
   try {
-    const nextImage = await createUploadedPreviewImage(rawFile)
-    state.outputImages = [...state.outputImages, nextImage].slice(0, maxItems)
-    syncOutputSelection(module, state, { autoSelectFirst: true })
-  } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : '结果图上传失败，请稍后重试')
+    while (fieldUploadQueues[queueKey]?.length) {
+      const state = getModuleState(moduleId)
+      const currentList = getFieldImageList(moduleId, field)
+      const maxItems = getFieldMaxItems(field)
+      const remainingSlots = isMultiImageField(field)
+        ? Math.max(maxItems - currentList.length, 0)
+        : 1
+
+      if (remainingSlots <= 0) {
+        fieldUploadQueues[queueKey] = []
+        ElMessage.warning(`最多上传 ${maxItems} 张图片`)
+        break
+      }
+
+      const nextFiles = fieldUploadQueues[queueKey].splice(0, remainingSlots)
+      if (!nextFiles.length) break
+
+      const settledResults = await Promise.allSettled(
+        nextFiles.map(nextFile => createUploadedPreviewImage(nextFile)),
+      )
+
+      const nextImages = settledResults
+        .filter(result => result.status === 'fulfilled')
+        .map(result => result.value)
+
+      if (!nextImages.length) {
+        ElMessage.error('图片上传失败，请稍后重试')
+        continue
+      }
+
+      if (!isMultiImageField(field)) {
+        currentList.forEach(revokePreviewImage)
+        state.values[field.bindKey] = [nextImages[0]]
+      } else {
+        state.values[field.bindKey] = [...currentList, ...nextImages].slice(0, maxItems)
+      }
+
+      if (settledResults.some(result => result.status === 'rejected')) {
+        ElMessage.error('部分图片上传失败，请稍后重试')
+      }
+
+      if (fieldUploadQueues[queueKey]?.length && getFieldImageList(moduleId, field).length >= maxItems) {
+        fieldUploadQueues[queueKey] = []
+        ElMessage.warning(`最多上传 ${maxItems} 张图片`)
+        break
+      }
+    }
+  } finally {
+    delete fieldUploadProcessing[queueKey]
+    delete fieldUploadQueues[queueKey]
+  }
+}
+
+async function processOutputImageUploadQueue(module) {
+  outputUploadProcessing[module.id] = true
+
+  try {
+    while (outputUploadQueues[module.id]?.length) {
+      const state = getModuleState(module.id)
+      const maxItems = resolveOutputMaxItems(module)
+      const remainingSlots = Math.max(maxItems - state.outputImages.length, 0)
+
+      if (remainingSlots <= 0) {
+        outputUploadQueues[module.id] = []
+        ElMessage.warning(`最多上传 ${maxItems} 张结果图`)
+        break
+      }
+
+      const nextFiles = outputUploadQueues[module.id].splice(0, remainingSlots)
+      if (!nextFiles.length) break
+
+      const settledResults = await Promise.allSettled(
+        nextFiles.map(nextFile => createUploadedPreviewImage(nextFile)),
+      )
+
+      const nextImages = settledResults
+        .filter(result => result.status === 'fulfilled')
+        .map(result => result.value)
+
+      if (!nextImages.length) {
+        ElMessage.error('结果图上传失败，请稍后重试')
+        continue
+      }
+
+      state.outputImages = [...state.outputImages, ...nextImages].slice(0, maxItems)
+      syncOutputSelection(module, state, { autoSelectFirst: true })
+
+      if (settledResults.some(result => result.status === 'rejected')) {
+        ElMessage.error('部分结果图上传失败，请稍后重试')
+      }
+
+      if (outputUploadQueues[module.id]?.length && state.outputImages.length >= maxItems) {
+        outputUploadQueues[module.id] = []
+        ElMessage.warning(`最多上传 ${maxItems} 张结果图`)
+        break
+      }
+    }
+  } finally {
+    delete outputUploadProcessing[module.id]
+    delete outputUploadQueues[module.id]
   }
 }
 
@@ -1903,84 +2064,34 @@ function getBindingBlockedLabel(binding) {
   color: var(--text-primary);
 }
 
-.workflow-upload-field,
-.workflow-uploaded-list {
+.workflow-upload-field {
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 
-.workflow-upload-trigger {
-  width: 100%;
-}
-
-.workflow-upload-trigger :deep(.el-upload) {
-  width: 100%;
-}
-
-.workflow-uploaded-actions {
+.workflow-upload-gallery {
   display: flex;
-  justify-content: flex-end;
-}
-
-.workflow-uploaded-actions :deep(.el-upload) {
-  display: inline-flex;
-}
-
-.workflow-upload-dragger {
-  width: 100%;
-  border: 1px dashed rgba(148, 163, 184, 0.28);
-  border-radius: 14px;
-  background: var(--page-bg);
-}
-
-.workflow-upload-dragger--disabled {
-  cursor: not-allowed;
-}
-
-.workflow-upload-placeholder {
-  display: flex;
-  width: 100%;
-  min-height: 160px;
-  padding: 18px 16px;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: left;
-  gap: 6px;
-}
-
-.workflow-upload-title {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-primary);
-  text-align: center;
-}
-
-.workflow-upload-desc {
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--text-secondary);
-  text-align: center;
-}
-
-.workflow-uploaded-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
+  flex-wrap: wrap;
   gap: 8px;
 }
 
 .workflow-upload-thumb {
+  width: 88px;
+  flex: 0 0 88px;
   position: relative;
+  aspect-ratio: 1 / 1;
   overflow: hidden;
   border-radius: var(--radius-sm);
   border: 1px solid rgba(148, 163, 184, 0.2);
   background: var(--card-border);
+  cursor: pointer;
+  transition: border-color var(--transition-base), transform var(--transition-base);
 }
 
-.workflow-upload-thumb {
-  aspect-ratio: 1 / 1;
-  cursor: pointer;
+.workflow-upload-thumb:hover {
+  border-color: rgba(59, 130, 246, 0.42);
+  transform: translateY(-1px);
 }
 
 .workflow-upload-thumb img {
@@ -2003,6 +2114,65 @@ function getBindingBlockedLabel(binding) {
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.workflow-upload-add {
+  width: 88px;
+  flex: 0 0 88px;
+  aspect-ratio: 1 / 1;
+}
+
+.workflow-upload-add :deep(.el-upload) {
+  width: 100%;
+  height: 100%;
+}
+
+.workflow-upload-add--disabled {
+  pointer-events: none;
+}
+
+.workflow-upload-add-inner {
+  width: 100%;
+  height: 100%;
+  border: 1px dashed rgba(148, 163, 184, 0.4);
+  border-radius: var(--radius-sm);
+  background: linear-gradient(180deg, rgba(248, 250, 252, 0.9) 0%, rgba(241, 245, 249, 0.95) 100%);
+  color: var(--text-placeholder);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: border-color var(--transition-base), color var(--transition-base), transform var(--transition-base);
+}
+
+.workflow-upload-add-inner .el-icon {
+  font-size: 18px;
+}
+
+.workflow-upload-add-inner span {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.workflow-upload-add:hover .workflow-upload-add-inner {
+  border-color: rgba(59, 130, 246, 0.5);
+  color: var(--brand-primary, var(--el-color-primary));
+  transform: translateY(-1px);
+}
+
+.workflow-upload-add--disabled .workflow-upload-add-inner {
+  background: rgba(248, 250, 252, 0.9);
+  color: var(--text-disabled, #c0c4cc);
+  cursor: not-allowed;
+  transform: none;
+}
+
+.workflow-upload-caption {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
 }
 
 .workflow-thumb-remove {

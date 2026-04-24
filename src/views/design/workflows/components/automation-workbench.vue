@@ -97,9 +97,6 @@
           <div class="auto-shot-card-head">
             <div class="auto-shot-card-title-wrap">
               <div class="auto-shot-card-title">{{ module.title }}</div>
-              <div class="auto-shot-card-sub">
-                {{ resolveGenerateCount(module) }} 张 · {{ resolveAspectRatio(module) }} · {{ resolveResolution(module) }}
-              </div>
             </div>
 
             <div class="auto-shot-card-head-right">
@@ -810,13 +807,51 @@ function canGenerateModule(module) {
     && isRunnableModule(module)
 }
 
-function dedupeOssPaths(paths) {
-  return Array.from(new Set((Array.isArray(paths) ? paths : []).filter(Boolean)))
-}
-
 function getCachedReferenceAsset(moduleId, asset) {
   const cache = getModuleState(moduleId).referenceAssetCache
   return cache[asset.id] || asset
+}
+
+function buildReferenceAssetKey(asset) {
+  if (!asset) return ''
+  return String(asset.id || asset.ossPath || asset.url || '')
+}
+
+async function prepareReferenceOssPaths(moduleId, referenceAssets = []) {
+  const state = getModuleState(moduleId)
+  const orderedAssets = Array.isArray(referenceAssets) ? referenceAssets : []
+  const uniqueAssets = []
+  const uniqueAssetKeySet = new Set()
+
+  orderedAssets.forEach(asset => {
+    const cachedAsset = getCachedReferenceAsset(moduleId, asset)
+    const assetKey = buildReferenceAssetKey(cachedAsset)
+    if (!assetKey || uniqueAssetKeySet.has(assetKey)) return
+
+    uniqueAssetKeySet.add(assetKey)
+    uniqueAssets.push(cachedAsset)
+  })
+
+  const { assets } = await ensureWorkflowImageAssetsOnOss(uniqueAssets)
+  const resolvedAssetMap = new Map()
+
+  assets.forEach(asset => {
+    const assetKey = buildReferenceAssetKey(asset)
+    if (asset.id) {
+      state.referenceAssetCache[asset.id] = asset
+    }
+    if (assetKey) {
+      resolvedAssetMap.set(assetKey, asset)
+    }
+  })
+
+  return orderedAssets
+    .map(asset => {
+      const cachedAsset = getCachedReferenceAsset(moduleId, asset)
+      const assetKey = buildReferenceAssetKey(cachedAsset)
+      return resolvedAssetMap.get(assetKey)?.ossPath || ''
+    })
+    .filter(Boolean)
 }
 
 async function prepareModuleRun(module) {
@@ -840,19 +875,14 @@ async function prepareModuleRun(module) {
     return null
   }
 
-  const referenceAssets = getResolvedBindings(module).flatMap(binding => binding.imageAssets)
+  const promptReferenceAssets = renderedPrompt.imageReferences.flatMap(reference => reference.assets)
+  const referenceAssets = promptReferenceAssets.length
+    ? promptReferenceAssets
+    : getResolvedBindings(module).flatMap(binding => binding.imageAssets)
 
   try {
-    const preparedReferenceAssets = referenceAssets.map(asset => getCachedReferenceAsset(module.id, asset))
-    const { assets, ossPaths } = await ensureWorkflowImageAssetsOnOss(preparedReferenceAssets)
-    assets.forEach(asset => {
-      if (asset.id) {
-        state.referenceAssetCache[asset.id] = asset
-      }
-    })
-
     const prompt = renderedPrompt.prompt.trim()
-    const finalOssPaths = dedupeOssPaths(ossPaths)
+    const finalOssPaths = await prepareReferenceOssPaths(module.id, referenceAssets)
 
     if (!prompt && !finalOssPaths.length) {
       state.error = '当前 Prompt 与参考图都为空，无法生成。'

@@ -84,7 +84,7 @@
   - `selected_list` 产出选中图片列表
   - `all_results` 产出全部结果列表
 - 对 `local-file` 图片执行懒上传 OSS，并把成功返回的 `ossPath` 回填到 runtime cache。
-- 将 prompt 中的图片依赖 token 替换成稳定引用标记，如 `参考图1（模块名）`。
+- 将 prompt 中的图片依赖 token 替换成稳定引用标记，如 `参考图1`。
 - 接入 `generateQueue`，实现“一键生成”：
   - 只处理依赖满足且未失效的模块
   - 每个模块维护独立 `images/error/taskId/runId`

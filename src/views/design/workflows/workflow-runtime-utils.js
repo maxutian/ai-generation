@@ -59,9 +59,65 @@ function getRuntimeSummary(runtimeState = {}, moduleId) {
   return runtimeState[moduleId] || null
 }
 
-function buildPromptImageReferenceLabel(index, label, prefix = '参考图') {
-  const normalizedLabel = normalizeSourceLabel(label, '未命名模块')
-  return `${prefix}${index}（${normalizedLabel}）`
+function buildPromptImageReferenceLabel(index, prefix = '参考图') {
+  return `${prefix}${index}`
+}
+
+function buildPromptImageSourceTitle(baseTitle, index, total) {
+  const normalizedBaseTitle = String(baseTitle || '').trim()
+  if (!normalizedBaseTitle) return ''
+  if (total <= 1) return normalizedBaseTitle
+  return `${normalizedBaseTitle}${index + 1}`
+}
+
+function parseBindingReferenceKey(value) {
+  const normalized = String(value || '').trim()
+  const separatorIndex = normalized.lastIndexOf(':')
+
+  if (separatorIndex <= 0) {
+    return {
+      bindingKey: normalized,
+      imageIndex: null,
+    }
+  }
+
+  const imageIndex = Number(normalized.slice(separatorIndex + 1))
+  if (!Number.isInteger(imageIndex) || imageIndex <= 0) {
+    return {
+      bindingKey: normalized,
+      imageIndex: null,
+    }
+  }
+
+  return {
+    bindingKey: normalized.slice(0, separatorIndex),
+    imageIndex: imageIndex - 1,
+  }
+}
+
+function parseFieldReferenceKey(value) {
+  const normalized = String(value || '').trim()
+  const separatorIndex = normalized.lastIndexOf(':')
+
+  if (separatorIndex <= 0) {
+    return {
+      fieldBindKey: normalized,
+      imageIndex: null,
+    }
+  }
+
+  const imageIndex = Number(normalized.slice(separatorIndex + 1))
+  if (!Number.isInteger(imageIndex) || imageIndex <= 0) {
+    return {
+      fieldBindKey: normalized,
+      imageIndex: null,
+    }
+  }
+
+  return {
+    fieldBindKey: normalized.slice(0, separatorIndex),
+    imageIndex: imageIndex - 1,
+  }
 }
 
 function stringifyPromptFieldValue(value) {
@@ -287,71 +343,182 @@ export function renderWorkflowPromptTemplate({
   const fieldMap = new Map(fields.map(field => [field.bindKey, field]))
   const imageReferences = []
   const missingTokens = []
+  const tokenRenderCache = new Map()
   let imageReferenceIndex = 0
+
+  function appendPromptImageReferences({
+    cacheKey,
+    source,
+    key,
+    valueType,
+    assets,
+    prefix,
+    sourceModuleId,
+    sourceTitle,
+  }) {
+    const normalizedAssets = normalizeWorkflowImageAssetList(assets)
+    if (!normalizedAssets.length) {
+      tokenRenderCache.set(cacheKey, '')
+      return ''
+    }
+
+    const renderedLabels = normalizedAssets.map((asset, assetIndex) => {
+      imageReferenceIndex += 1
+      const label = buildPromptImageReferenceLabel(imageReferenceIndex, prefix)
+
+      imageReferences.push({
+        source,
+        key,
+        label,
+        valueType,
+        assets: [asset],
+        sourceModuleId,
+        sourceModuleTitle: buildPromptImageSourceTitle(
+          sourceTitle,
+          assetIndex,
+          normalizedAssets.length,
+        ),
+      })
+
+      return label
+    })
+
+    const renderedLabelText = renderedLabels.join('、')
+    tokenRenderCache.set(cacheKey, renderedLabelText)
+    return renderedLabelText
+  }
+
+  function resolveBindingToken(token) {
+    const directBinding = bindingMap.get(token.key)
+    const { bindingKey, imageIndex } = directBinding
+      ? { bindingKey: token.key, imageIndex: null }
+      : parseBindingReferenceKey(token.key)
+    const binding = directBinding || bindingMap.get(bindingKey)
+    const cacheKey = `binding:${bindingKey}:${imageIndex == null ? 'all' : imageIndex}`
+
+    if (!binding) {
+      missingTokens.push(token.token)
+      return ''
+    }
+
+    if (tokenRenderCache.has(cacheKey)) {
+      return tokenRenderCache.get(cacheKey) || ''
+    }
+
+    const resolved = resolveBindingRuntimeValue(binding, preflightRuntimeState, modules)
+
+    if (resolved.valueType === 'text') {
+      if (!resolved.textValue) {
+        missingTokens.push(token.token)
+      }
+      tokenRenderCache.set(cacheKey, resolved.textValue)
+      return resolved.textValue
+    }
+
+    if (!resolved.imageAssets.length) {
+      missingTokens.push(token.token)
+      tokenRenderCache.set(cacheKey, '')
+      return ''
+    }
+
+    const referenceAssets = imageIndex == null
+      ? resolved.imageAssets
+      : resolved.imageAssets[imageIndex]
+        ? [resolved.imageAssets[imageIndex]]
+        : []
+
+    if (!referenceAssets.length) {
+      missingTokens.push(token.token)
+      tokenRenderCache.set(cacheKey, '')
+      return ''
+    }
+
+    const referenceTitle = imageIndex == null
+      ? resolved.sourceModuleTitle
+      : `${resolved.sourceModuleTitle}${imageIndex + 1}`
+
+    return appendPromptImageReferences({
+      cacheKey,
+      source: 'binding',
+      key: bindingKey,
+      valueType: resolved.valueType,
+      assets: referenceAssets,
+      prefix: '参考图',
+      sourceModuleId: resolved.sourceModuleId,
+      sourceTitle: referenceTitle,
+    })
+  }
+
+  function resolveNestedFieldTemplate(value) {
+    return replaceWorkflowTemplateTokens(
+      normalizeWorkflowTemplateLineBreaks(value),
+      token => {
+        if (token.type !== 'binding') {
+          missingTokens.push(token.token)
+          return ''
+        }
+
+        return resolveBindingToken(token)
+      },
+    ).trim()
+  }
 
   const prompt = replaceWorkflowTemplateTokens(
     normalizeWorkflowTemplateLineBreaks(template),
     token => {
       if (token.type === 'binding') {
-        const binding = bindingMap.get(token.key)
-        if (!binding) {
-          missingTokens.push(token.token)
-          return ''
-        }
-
-        const resolved = resolveBindingRuntimeValue(binding, preflightRuntimeState, modules)
-
-        if (resolved.valueType === 'text') {
-          if (!resolved.textValue) {
-            missingTokens.push(token.token)
-          }
-          return resolved.textValue
-        }
-
-        if (!resolved.imageAssets.length) {
-          missingTokens.push(token.token)
-          return ''
-        }
-
-        imageReferenceIndex += 1
-        const label = buildPromptImageReferenceLabel(imageReferenceIndex, resolved.sourceModuleTitle, '参考图')
-        imageReferences.push({
-          source: 'binding',
-          key: token.key,
-          label,
-          valueType: resolved.valueType,
-          assets: resolved.imageAssets,
-          sourceModuleId: resolved.sourceModuleId,
-          sourceModuleTitle: resolved.sourceModuleTitle,
-        })
-        return label
+        return resolveBindingToken(token)
       }
 
-      const field = fieldMap.get(token.key)
-      const rawFieldValue = fieldValues[token.key]
+      const directField = fieldMap.get(token.key)
+      const { fieldBindKey, imageIndex } = directField
+        ? { fieldBindKey: token.key, imageIndex: null }
+        : parseFieldReferenceKey(token.key)
+      const cacheKey = `field:${fieldBindKey}:${imageIndex == null ? 'all' : imageIndex}`
+      const field = directField || fieldMap.get(fieldBindKey)
+      const rawFieldValue = fieldValues[fieldBindKey]
       const imageAssets = normalizeWorkflowImageAssetList(rawFieldValue)
 
-      if (imageAssets.length) {
-        imageReferenceIndex += 1
-        const label = buildPromptImageReferenceLabel(
-          imageReferenceIndex,
-          field?.label || token.key,
-          '输入图',
-        )
-        imageReferences.push({
-          source: 'field',
-          key: token.key,
-          label,
-          valueType: imageAssets.length > 1 ? 'image_list' : 'image',
-          assets: imageAssets,
-        })
-        return label
+      if (tokenRenderCache.has(cacheKey)) {
+        return tokenRenderCache.get(cacheKey) || ''
       }
 
-      const textValue = stringifyPromptFieldValue(rawFieldValue)
+      if (imageAssets.length) {
+        const referenceAssets = imageIndex == null
+          ? imageAssets
+          : imageAssets[imageIndex]
+            ? [imageAssets[imageIndex]]
+            : []
+
+        if (!referenceAssets.length) {
+          missingTokens.push(token.token)
+          tokenRenderCache.set(cacheKey, '')
+          return ''
+        }
+
+        const baseFieldLabel = field?.label || fieldBindKey
+        const referenceTitle = imageIndex == null
+          ? baseFieldLabel
+          : `${baseFieldLabel}${imageIndex + 1}`
+
+        return appendPromptImageReferences({
+          cacheKey,
+          source: 'field',
+          key: fieldBindKey,
+          valueType: referenceAssets.length > 1 ? 'image_list' : 'image',
+          assets: referenceAssets,
+          prefix: '输入图',
+          sourceTitle: referenceTitle,
+        })
+      }
+
+      const textValue = typeof rawFieldValue === 'string'
+        ? resolveNestedFieldTemplate(rawFieldValue)
+        : stringifyPromptFieldValue(rawFieldValue)
       if (!textValue) {
         missingTokens.push(token.token)
       }
+      tokenRenderCache.set(cacheKey, textValue)
       return textValue
     },
   )

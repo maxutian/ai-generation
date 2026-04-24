@@ -51,6 +51,13 @@ interface PreflightModuleDefinition extends WorkflowModuleBase {
 }
 ```
 
+其中图片输出模块当前区分两种数量配置：
+
+- `generate.count`：模块最多生成或上传多少张结果图
+- `output.selectableCount`：用户在运行态最多可选中多少张结果图
+
+`output.selectableCount` 可以大于单次 `generate.count`，并直接决定 `selected` / `selected_list` 两类下游可消费通道的行为。
+
 ### 2.2 automation
 
 `automation` 负责中列的自动化扇出任务：
@@ -168,6 +175,11 @@ type BindingOutputKey = 'selected' | 'selected_list' | 'all_results' | 'text'
 - `all_results`：读取 `outputImages`
 - `text`：读取 `textOutput`
 
+补充约束：
+
+- `selectedOutputImages` 的最大长度受上游模块 `output.selectableCount` 限制
+- 仅当上游模块 `output.selectableCount === 1` 时，`selected` 才是精确单图输出
+
 如果上游模块被删除，下游 binding 不会被自动清空，而是继续保留并显示“已删除”状态，等待用户修复。
 
 ## 5. Prompt Token 语义
@@ -178,11 +190,14 @@ type BindingOutputKey = 'selected' | 'selected_list' | 'all_results' | 'text'
 
 - `{{binding.xxx}}`
 - `{{field.xxx}}`
+- `{{binding.xxx:1}}`
+- `{{field.xxx:1}}`
 
 其中：
 
 - `binding` token 引用当前模块 `bindings` 中的依赖
 - `field` token 引用当前前置模块表单字段
+- `:N` 形式表示显式引用第 `N` 张图片，对应编辑器里的 `@模块名N` / `@字段名N`
 
 ### 5.2 运行态替换结果
 
@@ -195,11 +210,13 @@ type BindingOutputKey = 'selected' | 'selected_list' | 'all_results' | 'text'
 
 - 不直接替换成 URL
 - 替换成稳定文本标签，便于模型理解 prompt 中的“参考图位”
+- 实际请求里的 `ossRefPaths` 顺序必须与最终展开后的图片标签顺序一致，不能直接退回到原始 binding 全量图片顺序
 
 当前替换格式为：
 
-- binding 图片：`参考图N（模块名）`
-- field 图片：`输入图N（字段名）`
+- 单图引用或显式 `:N` 引用：`参考图N` / `输入图N`
+- 未显式带 `:N` 的多图引用：会按上传顺序展开成 `参考图1、参考图2、参考图3...` 或 `输入图1、输入图2、输入图3...`
+- 同一个图片 token 在同一条 prompt 内重复出现时，会复用第一次分配的标签序列，避免同一批图在 prompt 中被误认为不同参考图
 
 对应输出结构：
 
@@ -220,6 +237,8 @@ interface WorkflowPromptRenderResult {
   missingTokens: string[]
 }
 ```
+
+其中 `imageReferences` 按最终展开后的参考图标签逐条记录；一个未带 `:N` 的多图 token 可能对应多条 `imageReferences`。
 
 ## 6. Automation 执行链路
 

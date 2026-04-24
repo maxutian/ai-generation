@@ -13,14 +13,15 @@ export function createFieldMentionId(fieldBindKey) {
   return `${FIELD_MENTION_ID_PREFIX}${fieldBindKey}`
 }
 
-export function buildMentionItemsFromBindings(bindings = [], modules = []) {
+export function buildMentionItemsFromBindings(bindings = [], modules = [], options = {}) {
   const moduleMap = new Map(modules.map(module => [module.id, module]))
+  const expandIndexedImages = Boolean(options.expandIndexedImages)
 
-  return bindings.map(binding => {
+  return bindings.flatMap(binding => {
     const sourceModule = moduleMap.get(binding.sourceModuleId)
     const label = sourceModule?.title || binding.label || binding.key
 
-    return {
+    const baseItem = {
       id: binding.key,
       label,
       token: createBindingToken(binding.key),
@@ -30,16 +31,34 @@ export function buildMentionItemsFromBindings(bindings = [], modules = []) {
       sourceOutputKey: binding.sourceOutputKey,
       missing: !sourceModule && Boolean(binding.sourceModuleId),
     }
+
+    if (!expandIndexedImages) {
+      return [baseItem]
+    }
+
+    const indexedImageCount = resolveBindingMentionImageCount(binding, sourceModule)
+    if (indexedImageCount <= 1) {
+      return [baseItem]
+    }
+
+    const indexedItems = Array.from({ length: indexedImageCount }, (_, index) => ({
+      ...baseItem,
+      id: `${binding.key}:${index + 1}`,
+      label: `${label}${index + 1}`,
+      token: createBindingToken(`${binding.key}:${index + 1}`),
+      description: `引用${label}的第 ${index + 1} 张图片`,
+    }))
+
+    return [baseItem, ...indexedItems]
   })
 }
 
 export function buildMentionItemsFromFormFields(fields = []) {
   return fields
     .filter(field => field.bindKey && field.bindKey !== 'output_text')
-    .map(field => {
+    .flatMap(field => {
       const label = String(field.label || field.bindKey).trim()
-
-      return {
+      const baseItem = {
         id: createFieldMentionId(field.bindKey),
         label,
         token: createFieldToken(field.bindKey),
@@ -49,6 +68,21 @@ export function buildMentionItemsFromFormFields(fields = []) {
         fieldType: field.type,
         valueType: field.valueType,
       }
+
+      const indexedFieldCount = resolveFieldMentionImageCount(field)
+      if (indexedFieldCount <= 1) {
+        return [baseItem]
+      }
+
+      const indexedItems = Array.from({ length: indexedFieldCount }, (_, index) => ({
+        ...baseItem,
+        id: createFieldMentionId(`${field.bindKey}:${index + 1}`),
+        label: `${label}${index + 1}`,
+        token: createFieldToken(`${field.bindKey}:${index + 1}`),
+        description: `引用图片字段「${label}」的第 ${index + 1} 张图片`,
+      }))
+
+      return [baseItem, ...indexedItems]
     })
 }
 
@@ -233,6 +267,55 @@ function resolveFormFieldTypeLabel(type) {
   if (type === 'select') return '单选字段'
   if (type === 'multi_select') return '多选字段'
   return '文本字段'
+}
+
+function resolveFieldMentionImageCount(field = {}) {
+  const isImageListField = field.valueType === 'image_list'
+    || field.type === 'image_list_upload'
+    || Number(field.maxItems) > 1
+
+  if (!isImageListField) return 1
+  return Math.max(1, Number(field.maxItems) || 1)
+}
+
+function resolveBindingMentionImageCount(binding = {}, sourceModule = null) {
+  if (!sourceModule || binding.valueType === 'text' || sourceModule.output?.valueType === 'text') {
+    return 1
+  }
+
+  if (binding.sourceOutputKey === 'selected') {
+    return 1
+  }
+
+  if (binding.sourceOutputKey === 'selected_list') {
+    return resolveModuleSelectableImageCount(sourceModule)
+  }
+
+  return resolveModuleOutputImageCount(sourceModule)
+}
+
+function resolveModuleSelectableImageCount(module = {}) {
+  const configuredCount = Number(module.output?.selectableCount)
+
+  if (Number.isFinite(configuredCount) && configuredCount >= 1) {
+    return Math.max(1, configuredCount)
+  }
+
+  if (module.output?.selectionMode === 'single') {
+    return 1
+  }
+
+  return resolveModuleOutputImageCount(module)
+}
+
+function resolveModuleOutputImageCount(module = {}) {
+  const configuredCount = Number(module.generate?.count)
+
+  if (!Number.isFinite(configuredCount) || configuredCount < 1) {
+    return 1
+  }
+
+  return Math.max(1, configuredCount)
 }
 
 export function normalizeWorkflowTemplateLineBreaks(value) {
