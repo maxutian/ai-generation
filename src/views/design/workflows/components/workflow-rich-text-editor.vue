@@ -21,6 +21,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { EditorContent, VueRenderer, useEditor } from '@tiptap/vue-3'
 import Mention from '@tiptap/extension-mention'
 import StarterKit from '@tiptap/starter-kit'
+import { useZIndex } from 'element-plus'
 
 import WorkflowRichTextMentionList from './workflow-rich-text-mention-list.vue'
 import {
@@ -57,8 +58,10 @@ const emit = defineEmits(['update:modelValue'])
 
 const isFocused = ref(false)
 const applyingExternalUpdate = ref(false)
+const { nextZIndex } = useZIndex()
 let suggestionPopupElement = null
 let suggestionRenderer = null
+let suggestionClientRect = null
 let popupRafId = 0
 
 const isEditable = computed(() => !props.readonly)
@@ -202,13 +205,14 @@ function mountSuggestionPopup(suggestionProps) {
   suggestionPopupElement.style.position = 'fixed'
   suggestionPopupElement.style.top = '0'
   suggestionPopupElement.style.left = '0'
-  suggestionPopupElement.style.zIndex = '2200'
+  suggestionPopupElement.style.zIndex = String(nextZIndex())
 
   if (suggestionRenderer.element) {
     suggestionPopupElement.appendChild(suggestionRenderer.element)
   }
 
   document.body.appendChild(suggestionPopupElement)
+  attachSuggestionPopupListeners()
   updatePopupPosition(suggestionProps.clientRect)
 }
 
@@ -225,6 +229,8 @@ function destroySuggestionPopup() {
 
   suggestionRenderer?.destroy()
   suggestionRenderer = null
+  suggestionClientRect = null
+  detachSuggestionPopupListeners()
 
   if (suggestionPopupElement?.parentNode) {
     suggestionPopupElement.parentNode.removeChild(suggestionPopupElement)
@@ -236,23 +242,51 @@ function destroySuggestionPopup() {
 function updatePopupPosition(clientRect) {
   if (!suggestionPopupElement) return
 
+  suggestionClientRect = clientRect
   const rect = resolveClientRect(clientRect)
   if (!rect) return
+
+  if (popupRafId) {
+    window.cancelAnimationFrame(popupRafId)
+  }
 
   popupRafId = window.requestAnimationFrame(() => {
     if (!suggestionPopupElement) return
 
     const viewportWidth = window.innerWidth
+    const viewportHeight = window.innerHeight
     const popupWidth = suggestionPopupElement.offsetWidth || 280
+    const popupHeight = suggestionPopupElement.offsetHeight || 0
     const horizontalPadding = 12
+    const verticalPadding = 12
     const left = Math.min(
       Math.max(rect.left, horizontalPadding),
       viewportWidth - popupWidth - horizontalPadding,
     )
+    const bottomTop = rect.bottom + 8
+    const top = bottomTop + popupHeight + verticalPadding > viewportHeight
+      ? Math.max(rect.top - popupHeight - 8, verticalPadding)
+      : bottomTop
 
     suggestionPopupElement.style.left = `${left}px`
-    suggestionPopupElement.style.top = `${rect.bottom + 8}px`
+    suggestionPopupElement.style.top = `${top}px`
+    popupRafId = 0
   })
+}
+
+function attachSuggestionPopupListeners() {
+  window.addEventListener('resize', syncSuggestionPopupPosition)
+  window.addEventListener('scroll', syncSuggestionPopupPosition, true)
+}
+
+function detachSuggestionPopupListeners() {
+  window.removeEventListener('resize', syncSuggestionPopupPosition)
+  window.removeEventListener('scroll', syncSuggestionPopupPosition, true)
+}
+
+function syncSuggestionPopupPosition() {
+  if (!suggestionClientRect) return
+  updatePopupPosition(suggestionClientRect)
 }
 
 function buildSuggestionRendererProps(suggestionProps) {
