@@ -154,6 +154,7 @@ export const useAuthStore = defineStore('auth', {
             title: route.title,
             hidden: route.hidden,
             viewKey: route.component,
+            cacheKey: route.component === 'design/workflows/runtime' ? 'fullPath' : 'path',
           },
         }))
 

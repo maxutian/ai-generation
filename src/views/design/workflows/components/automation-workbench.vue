@@ -1,76 +1,73 @@
 <template>
   <div class="workflow-automation-workbench">
     <div v-if="automationModules.length" class="workflow-automation-body">
-        <div class="auto-shot-option-list">
-          <div
+        <el-checkbox-group v-model="selectedModuleIds" class="auto-shot-option-list">
+          <el-checkbox
             v-for="module in automationModules"
             :key="module.id"
+            :label="module.id"
             class="auto-shot-option workflow-automation-option"
             :class="{
+              'auto-shot-option--checked': isModuleSelected(module.id),
               'workflow-automation-option--active': isModuleSelected(module.id),
               'auto-shot-option--ready': isRunnableModule(module),
               'workflow-automation-option--invalid': hasDeletedDependencies(module),
             }"
-            role="button"
-            tabindex="0"
-            :aria-pressed="isModuleSelected(module.id)"
-            @click="toggleModuleSelection(module.id)"
-            @keydown.enter.prevent="toggleModuleSelection(module.id)"
-            @keydown.space.prevent="toggleModuleSelection(module.id)"
           >
-            <div class="workflow-automation-option-head">
-              <div class="workflow-automation-option-title-wrap">
-                <div class="auto-shot-option-title">{{ module.title }}</div>
-                <span class="workflow-automation-option-order">#{{ module.order }}</span>
+            <div class="auto-shot-option-body">
+              <div class="workflow-automation-option-head">
+                <div class="workflow-automation-option-title-wrap">
+                  <div class="auto-shot-option-title">{{ module.title }}</div>
+                </div>
+
+                <div v-if="readonly" class="workflow-automation-option-actions">
+                  <el-button
+                    text
+                    size="small"
+                    :icon="Edit"
+                    class="workflow-automation-option-action"
+                    @click.stop="handleEditModule(module)"
+                  >
+                    编辑
+                  </el-button>
+                  <el-button
+                    text
+                    size="small"
+                    :icon="Delete"
+                    class="workflow-automation-option-action workflow-automation-option-action--danger"
+                    @click.stop="handleDeleteModule(module)"
+                  >
+                    删除
+                  </el-button>
+                </div>
               </div>
 
-              <div v-if="readonly" class="workflow-automation-option-actions">
-                <el-button
-                  text
-                  size="small"
-                  :icon="Edit"
-                  class="workflow-automation-option-action"
-                  @click.stop="handleEditModule(module)"
+              <div class="auto-shot-option-badges">
+                <span
+                  v-for="badge in getOptionBadges(module)"
+                  :key="`${module.id}-${badge}`"
+                  class="auto-shot-badge"
+                  :class="{ 'auto-shot-badge--ghost': !badge.includes('张') }"
                 >
-                  编辑
-                </el-button>
-                <el-button
-                  text
-                  size="small"
-                  :icon="Delete"
-                  class="workflow-automation-option-action workflow-automation-option-action--danger"
-                  @click.stop="handleDeleteModule(module)"
+                  {{ badge }}
+                </span>
+              </div>
+
+              <div class="auto-shot-option-meta">
+                <span>依赖：{{ getDependencyText(module) }}</span>
+                <span
+                  class="auto-shot-option-status"
+                  :class="{
+                    'auto-shot-option-status--ready': isRunnableModule(module),
+                    'workflow-automation-option-status--invalid': !isRunnableModule(module),
+                  }"
                 >
-                  删除
-                </el-button>
+                  {{ getDependencyStatus(module) }}
+                </span>
               </div>
             </div>
-
-            <div class="auto-shot-option-badges">
-              <span
-                v-for="badge in getOptionBadges(module)"
-                :key="`${module.id}-${badge}`"
-                class="auto-shot-badge"
-                :class="{ 'auto-shot-badge--ghost': !badge.includes('张') }"
-              >
-                {{ badge }}
-              </span>
-            </div>
-
-            <div class="auto-shot-option-meta">
-              <span>依赖：{{ getDependencyText(module) }}</span>
-              <span
-                class="auto-shot-option-status"
-                :class="{
-                  'auto-shot-option-status--ready': isRunnableModule(module),
-                  'workflow-automation-option-status--invalid': !isRunnableModule(module),
-                }"
-              >
-                {{ getDependencyStatus(module) }}
-              </span>
-            </div>
-          </div>
-        </div>
+          </el-checkbox>
+        </el-checkbox-group>
 
         <div class="auto-shot-action-bar">
           <el-button
@@ -271,6 +268,8 @@
       <div class="workflow-automation-empty-icon">
         <el-icon><MagicStick /></el-icon>
       </div>
+      <h3>还没有自动化模块</h3>
+      <p>点击右上角“添加模块”，配置依赖引用、Prompt 和批量生成规则。</p>
     </div>
 
     <el-image-viewer
@@ -519,21 +518,6 @@ function getModuleState(moduleId) {
 
 function isModuleSelected(moduleId) {
   return selectedModuleIdSet.value.has(moduleId)
-}
-
-function toggleModuleSelection(moduleId) {
-  if (!moduleId) return
-
-  const nextSelectedIds = new Set(selectedModuleIdSet.value)
-  if (nextSelectedIds.has(moduleId)) {
-    nextSelectedIds.delete(moduleId)
-  } else {
-    nextSelectedIds.add(moduleId)
-  }
-
-  selectedModuleIds.value = automationModules.value
-    .map(module => module.id)
-    .filter(id => nextSelectedIds.has(id))
 }
 
 function resolveGenerateCount(module) {
@@ -1139,27 +1123,24 @@ async function handleDeleteModule(module) {
 }
 
 .workflow-automation-option {
+  display: flex;
+  align-items: flex-start;
   width: 100%;
+  margin: 0;
   min-width: 0;
   min-height: 144px;
-  height: 100%;
-  padding: 12px;
+  height: 100% !important;
   border: 1px solid var(--card-border);
   border-radius: var(--radius-md);
   background: #fff;
   text-align: left;
   cursor: pointer;
-  transition: border-color var(--transition-base), box-shadow var(--transition-base), transform var(--transition-base);
+  transition: border-color var(--transition-base), box-shadow var(--transition-base);
 }
 
 .workflow-automation-option:focus-visible {
   outline: 2px solid rgba(14, 165, 233, 0.26);
   outline-offset: 2px;
-}
-
-.workflow-automation-option:hover {
-  transform: translateY(-1px);
-  box-shadow: var(--card-shadow-hover);
 }
 
 .workflow-automation-option--active {
@@ -1172,8 +1153,36 @@ async function handleDeleteModule(module) {
   box-shadow: 0 0 0 1px rgba(239, 68, 68, 0.12);
 }
 
+.auto-shot-option--checked {
+  border-color: var(--brand-accent);
+  box-shadow: 0 0 0 1px rgba(14, 165, 233, 0.12);
+}
+
 .auto-shot-option--ready {
   background: linear-gradient(180deg, rgba(255, 255, 255, 1) 0%, rgba(240, 249, 255, 0.55) 100%);
+}
+
+:deep(.auto-shot-option .el-checkbox__label) {
+  display: flex;
+  flex: 1;
+  align-self: stretch;
+  min-width: 0;
+  padding: 12px 12px 12px 10px;
+  white-space: normal;
+}
+
+:deep(.auto-shot-option .el-checkbox__input) {
+  margin-top: 15px;
+  margin-left: 12px;
+  flex: none;
+}
+
+.auto-shot-option-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
 }
 
 .workflow-automation-option-head {
@@ -1188,13 +1197,6 @@ async function handleDeleteModule(module) {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-
-.workflow-automation-option-order {
-  flex: none;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text-placeholder);
 }
 
 .workflow-automation-option-actions {
@@ -1620,6 +1622,20 @@ async function handleDeleteModule(module) {
   font-size: 28px;
   color: #d97706;
   background: rgba(245, 158, 11, 0.14);
+}
+
+.workflow-automation-empty h3 {
+  margin: 0;
+  font-size: 18px;
+  color: var(--text-primary);
+}
+
+.workflow-automation-empty p {
+  max-width: 320px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--text-muted);
 }
 
 @keyframes workflow-automation-spin {

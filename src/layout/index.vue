@@ -111,7 +111,7 @@
       <el-main class="main-content">
         <router-view v-slot="{ Component, route }">
           <keep-alive :include="tabsStore.cachedViews">
-            <component :is="Component" :key="route.path" />
+            <component :is="Component" :key="resolveRouteViewKey(route)" />
           </keep-alive>
         </router-view>
       </el-main>
@@ -140,6 +140,11 @@ const isCollapse = ref(false)
 // 当前激活菜单
 const activeMenu = computed(() => route.path)
 
+const resolveRouteViewKey = route => {
+  return route.meta?.cacheKey === 'fullPath' || route.name === 'WorkflowRuntimePage'
+    ? route.fullPath
+    : route.path
+}
 
 const toggleCollapse = () => {
   isCollapse.value = !isCollapse.value

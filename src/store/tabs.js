@@ -1,6 +1,18 @@
 // src/store/tabs.js
 import { defineStore } from 'pinia'
 
+function buildCachedViews(tabs) {
+  return Array.from(new Set(tabs.map(tab => tab.name).filter(Boolean)))
+}
+
+function resolveTabTitle(route) {
+  const queryTitle = Array.isArray(route?.query?.tabTitle)
+    ? route.query.tabTitle[0]
+    : route?.query?.tabTitle
+
+  return String(queryTitle || route?.meta?.title || route?.path || '').trim()
+}
+
 export const useTabsStore = defineStore('tabs', {
   state: () => ({
     tabs:        [],   // 已打开的标签列表（首页在 getUserInfoAction 后动态初始化）
@@ -15,22 +27,42 @@ export const useTabsStore = defineStore('tabs', {
       // 重置为只有首页标签（刷新或重新登录时复位）
       this.tabs        = [homeTab]
       this.activeTab   = path
-      this.cachedViews = name ? [name] : []
+      this.cachedViews = buildCachedViews(this.tabs)
     },
 
     // 添加标签（路由跳转时调用）
-    addTab(route) {
-      const { path, fullPath, name, meta } = route
+    addTab(route, from) {
+      const { path, fullPath, name } = route
       const targetPath = fullPath || path
+      const targetTitle = resolveTabTitle(route)
+      const previousPath = from ? (from.fullPath || from.path) : ''
       // 已存在则只切换激活
-      if (this.tabs.some(t => t.path === targetPath)) {
+      const existingTab = this.tabs.find(t => t.path === targetPath)
+      if (existingTab) {
+        if (targetTitle) {
+          existingTab.title = targetTitle
+        }
+        existingTab.name = name || path
         this.activeTab = targetPath
         return
       }
+
+      if (previousPath && path === from.path) {
+        const previousTab = this.tabs.find(t => t.path === previousPath)
+        if (previousTab) {
+          previousTab.path = targetPath
+          previousTab.name = name || path
+          previousTab.title = targetTitle || previousTab.title
+          this.activeTab = targetPath
+          this.cachedViews = buildCachedViews(this.tabs)
+          return
+        }
+      }
+
       this.tabs.push({
         path: targetPath,
         name:  name || path,
-        title: meta?.title || path,
+        title: targetTitle,
         fixed: false,
       })
       this.activeTab = targetPath
@@ -45,8 +77,8 @@ export const useTabsStore = defineStore('tabs', {
       if (idx === -1) return
 
       const tab = this.tabs[idx]
-      this.cachedViews = this.cachedViews.filter(v => v !== tab.name)
       this.tabs.splice(idx, 1)
+      this.cachedViews = buildCachedViews(this.tabs)
 
       if (this.activeTab === path) {
         const next = this.tabs[idx] || this.tabs[idx - 1]
@@ -60,7 +92,7 @@ export const useTabsStore = defineStore('tabs', {
     // 关闭其他标签
     closeOtherTabs(path, router) {
       this.tabs        = this.tabs.filter(t => t.fixed || t.path === path)
-      this.cachedViews = this.tabs.map(t => t.name).filter(Boolean)
+      this.cachedViews = buildCachedViews(this.tabs)
       this.activeTab   = path
       router.push(path)
     },
@@ -68,7 +100,7 @@ export const useTabsStore = defineStore('tabs', {
     // 关闭所有（保留固定标签）
     closeAllTabs(router) {
       this.tabs        = this.tabs.filter(t => t.fixed)
-      this.cachedViews = this.tabs.map(t => t.name).filter(Boolean)
+      this.cachedViews = buildCachedViews(this.tabs)
       const home = this.tabs[0]
       if (home) {
         this.activeTab = home.path

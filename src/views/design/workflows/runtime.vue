@@ -119,7 +119,7 @@
 
 <script setup>
 import JSZip from 'jszip'
-import { computed, ref, watch } from 'vue'
+import { computed, onActivated, onDeactivated, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 
@@ -149,6 +149,8 @@ const authStore = useAuthStore()
 const loading = ref(false)
 const workflow = ref(buildEmptyWorkflowDefinition())
 const currentTemplateId = ref(null)
+const loadedTemplateId = ref(null)
+const loadingTemplateId = ref(null)
 const selectedRuntimeModel = ref('poloai:gemini-3.1-flash-image-preview')
 const preflightRuntimeState = ref({})
 const selectedAutomationImageIds = ref([])
@@ -157,6 +159,8 @@ const isDownloadingFinalImages = ref(false)
 const previewVisible = ref(false)
 const previewUrlList = ref([])
 const previewIndex = ref(0)
+const routeInstanceFullPath = route.fullPath
+const isRouteInstanceActive = ref(true)
 
 const preflightModules = computed(() =>
   workflow.value.modules.filter(isPreflightModule).filter(module => module.enabled !== false),
@@ -451,7 +455,11 @@ async function downloadFinalImagesZip() {
 }
 
 async function loadTemplate(templateId) {
+  if (loadingTemplateId.value === templateId) return
+
   loading.value = true
+  loadingTemplateId.value = templateId
+  loadedTemplateId.value = null
   preflightRuntimeState.value = {}
   selectedAutomationImageIds.value = []
   detailMaterialList.value = []
@@ -468,13 +476,45 @@ async function loadTemplate(templateId) {
     }
 
     currentTemplateId.value = template.id
+    loadedTemplateId.value = template.id
     workflow.value = nextWorkflow
   } catch {
     currentTemplateId.value = null
+    loadedTemplateId.value = null
     workflow.value = buildEmptyWorkflowDefinition()
   } finally {
+    if (loadingTemplateId.value === templateId) {
+      loadingTemplateId.value = null
+    }
     loading.value = false
   }
+}
+
+function resetRuntimeTemplate() {
+  currentTemplateId.value = null
+  loadedTemplateId.value = null
+  loadingTemplateId.value = null
+  workflow.value = buildEmptyWorkflowDefinition()
+  preflightRuntimeState.value = {}
+  selectedAutomationImageIds.value = []
+  detailMaterialList.value = []
+  previewVisible.value = false
+  previewUrlList.value = []
+  previewIndex.value = 0
+}
+
+async function syncRuntimeTemplateFromRoute() {
+  if (route.fullPath !== routeInstanceFullPath) return
+
+  const templateId = normalizeTemplateId(route.query.id)
+  if (!templateId) {
+    resetRuntimeTemplate()
+    return
+  }
+
+  if (loadedTemplateId.value === templateId || loadingTemplateId.value === templateId) return
+
+  await loadTemplate(templateId)
 }
 
 function handleBackToMarketplace() {
@@ -493,20 +533,22 @@ function handleEditTemplate() {
 }
 
 watch(
-  () => route.query.id,
-  async routeTemplateId => {
-    const templateId = normalizeTemplateId(routeTemplateId)
-    if (!templateId) {
-      currentTemplateId.value = null
-      workflow.value = buildEmptyWorkflowDefinition()
-      return
-    }
-
-    currentTemplateId.value = templateId
-    await loadTemplate(templateId)
+  () => route.fullPath,
+  async () => {
+    if (!isRouteInstanceActive.value) return
+    await syncRuntimeTemplateFromRoute()
   },
   { immediate: true },
 )
+
+onActivated(() => {
+  isRouteInstanceActive.value = true
+  void syncRuntimeTemplateFromRoute()
+})
+
+onDeactivated(() => {
+  isRouteInstanceActive.value = false
+})
 
 watch(availableRuntimeModels, models => {
   if (!models.length) {

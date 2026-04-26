@@ -46,11 +46,11 @@ router.beforeEach(async (to, from, next) => {
   }
 })
 
-router.afterEach((to) => {
+router.afterEach((to, from) => {
   NProgress.done()
   // 不在白名单的页面才加标签
   if (!whiteList.includes(to.path) && to.meta?.title) {
     const tabsStore = useTabsStore()
-    tabsStore.addTab(to)
+    tabsStore.addTab(to, from)
   }
 })
