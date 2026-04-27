@@ -135,6 +135,7 @@ import {
   normalizeWorkflowImageAssetList,
 } from './workflow-runtime-utils'
 import {
+  buildWorkflowTemplateTabTitle,
   buildEmptyWorkflowDefinition,
   normalizeAiTemplateRecord,
   normalizeTemplateId,
@@ -528,6 +529,7 @@ function handleEditTemplate() {
     path: '/design/workflows/editor',
     query: {
       id: String(currentTemplateId.value),
+      tabTitle: buildWorkflowTemplateTabTitle('编辑', workflow.value.title),
     },
   })
 }

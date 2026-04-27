@@ -78,6 +78,29 @@ export function normalizeAiTemplateListResponse(input) {
     .filter(Boolean)
 }
 
+export function buildWorkflowTemplateTabTitle(prefix, templateOrName) {
+  const name = resolveWorkflowTemplateDisplayName(templateOrName)
+  return `${prefix} · ${name}`
+}
+
+export function resolveWorkflowTemplateDisplayName(templateOrName, fallback = '未命名模板') {
+  if (typeof templateOrName === 'string') {
+    return templateOrName.trim() || fallback
+  }
+
+  if (!templateOrName || typeof templateOrName !== 'object') {
+    return fallback
+  }
+
+  const workflow = normalizeWorkflowDefinition(templateOrName.detail)
+  return String(
+    templateOrName.displayName
+      || templateOrName.name
+      || workflow?.title
+      || fallback,
+  ).trim() || fallback
+}
+
 export function normalizeTemplateId(value) {
   const numericId = Number(value)
   return Number.isFinite(numericId) && numericId > 0 ? numericId : null

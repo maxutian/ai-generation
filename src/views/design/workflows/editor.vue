@@ -150,6 +150,7 @@ import AutomationWorkbench from './components/automation-workbench.vue'
 import PreflightWorkbench from './components/preflight-workbench.vue'
 import {
   AI_TEMPLATE_TYPE,
+  buildWorkflowTemplateTabTitle,
   buildEmptyWorkflowDefinition,
   cloneWorkflowDefinition,
   cloneWorkflowModules,
@@ -239,6 +240,7 @@ const handlePreviewRuntime = () => {
     path: '/design/workflows/runtime',
     query: {
       id: String(currentTemplateId.value),
+      tabTitle: buildWorkflowTemplateTabTitle('运行', workflowForm.title),
     },
   })
 }
@@ -335,6 +337,10 @@ function applyTemplateRecord(template, options = {}) {
   }
 }
 
+function getRouteQueryValue(value) {
+  return Array.isArray(value) ? value[0] : value
+}
+
 function applyWorkflowDefinition(workflow) {
   const nextWorkflow = cloneWorkflowDefinition(workflow)
   preflightRuntimeState.value = {}
@@ -368,7 +374,7 @@ async function loadTemplateById(templateId) {
       throw new Error('模板数据格式不正确')
     }
 
-    applyTemplateRecord(template)
+    applyTemplateRecord(template, { syncRoute: true })
     workflowFormRef.value?.clearValidate()
   } catch {
     resetWorkflowForm()
@@ -396,12 +402,19 @@ function clearTemplateMeta(options = {}) {
 function syncEditorRoute(templateId) {
   const currentRouteTemplateId = normalizeTemplateId(route.query.id)
   const hasCreateFlag = Boolean(route.query.create)
+  const nextQuery = templateId
+    ? {
+        id: String(templateId),
+        tabTitle: buildWorkflowTemplateTabTitle('编辑', workflowForm.title),
+      }
+    : {}
+  const nextTabTitle = nextQuery.tabTitle || ''
+  const currentTabTitle = String(getRouteQueryValue(route.query.tabTitle) || '')
 
-  if (currentRouteTemplateId === templateId && !hasCreateFlag) {
+  if (currentRouteTemplateId === templateId && !hasCreateFlag && currentTabTitle === nextTabTitle) {
     return
   }
 
-  const nextQuery = templateId ? { id: String(templateId) } : {}
   router.replace({
     path: route.path,
     query: nextQuery,

@@ -79,6 +79,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { deleteAiTemplate, listAiTemplates } from '@/api/aiTemplate'
 import {
   AI_TEMPLATE_TYPE,
+  buildWorkflowTemplateTabTitle,
   formatTemplateTime,
   normalizeAiTemplateListResponse,
   normalizeWorkflowDefinition,
@@ -138,6 +139,7 @@ function handleCreateTemplate() {
     path: '/design/workflows/editor',
     query: {
       create: String(Date.now()),
+      tabTitle: buildWorkflowTemplateTabTitle('编辑', '新建模板'),
     },
   })
 }
@@ -152,7 +154,7 @@ function handleEditTemplate(template) {
     path: '/design/workflows/editor',
     query: {
       id: String(template.id),
-      tabTitle: buildTemplateTabTitle('编辑', template),
+      tabTitle: buildWorkflowTemplateTabTitle('编辑', template),
     },
   })
 }
@@ -167,14 +169,9 @@ function handleUseTemplate(template) {
     path: '/design/workflows/runtime',
     query: {
       id: String(template.id),
-      tabTitle: buildTemplateTabTitle('运行', template),
+      tabTitle: buildWorkflowTemplateTabTitle('运行', template),
     },
   })
-}
-
-function buildTemplateTabTitle(prefix, template) {
-  const name = template?.displayName || template?.name || '未命名模板'
-  return `${prefix} · ${name}`
 }
 
 async function handleDeleteTemplate(template) {
