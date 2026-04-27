@@ -14,6 +14,20 @@
         <div class="workflow-builtin-tip">
           按平铺图从左到右拆分，生成 {{ count }} 张结果图。
         </div>
+        <div
+          class="workflow-builtin-understand"
+          :class="{
+            'workflow-builtin-understand--loading': understanding,
+            'workflow-builtin-understand--success': Boolean(detectedCount),
+            'workflow-builtin-understand--error': Boolean(understandError) && !detectedCount,
+          }"
+        >
+          <span v-if="understanding">正在识别平铺图数量...</span>
+          <span v-else-if="detectedCount">已识别 {{ detectedCount }} 个商品</span>
+          <span v-else-if="understandError">{{ understandError }}，使用默认生成数量</span>
+          <span v-else>上传平铺图后自动识别商品数量</span>
+          <p v-if="understandText && !understanding">识别结果：{{ understandText }}</p>
+        </div>
       </el-tab-pane>
 
       <el-tab-pane
@@ -74,6 +88,22 @@ defineProps({
     type: Number,
     default: 1,
   },
+  understanding: {
+    type: Boolean,
+    default: false,
+  },
+  understandText: {
+    type: String,
+    default: '',
+  },
+  detectedCount: {
+    type: Number,
+    default: 0,
+  },
+  understandError: {
+    type: String,
+    default: '',
+  },
   readonly: {
     type: Boolean,
     default: false,
@@ -111,6 +141,35 @@ const emit = defineEmits([
   font-size: 12px;
   line-height: 1.6;
   color: var(--text-secondary);
+}
+
+.workflow-builtin-understand {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: #fff;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.workflow-builtin-understand--loading {
+  color: var(--text-secondary);
+}
+
+.workflow-builtin-understand--success {
+  color: #047857;
+  background: rgba(16, 185, 129, 0.1);
+}
+
+.workflow-builtin-understand--error {
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.1);
+}
+
+.workflow-builtin-understand p {
+  margin: 2px 0 0;
+  color: var(--text-muted);
 }
 
 .workflow-builtin-form {

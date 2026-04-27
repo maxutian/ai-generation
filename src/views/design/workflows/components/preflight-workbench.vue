@@ -78,6 +78,10 @@
           :index-input="activeModuleState.tileSplitRegenerateIndexInput"
           :prompt-append="activeModuleState.tileSplitRegeneratePromptAppend"
           :count="resolveOutputMaxItems(activeModule)"
+          :understanding="activeModuleState.tileSplitUnderstanding"
+          :understand-text="activeModuleState.tileSplitUnderstandText"
+          :detected-count="activeModuleState.tileSplitDetectedCount"
+          :understand-error="activeModuleState.tileSplitUnderstandError"
           :readonly="props.readonly"
           :generating="activeModuleState.generating"
           @update:mode="value => activeModuleState.tileSplitGenerationMode = value"
@@ -162,6 +166,7 @@ import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, onUnm
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Picture } from '@element-plus/icons-vue'
 import { generateMultiple } from '@/api/imageStudio'
+import { generatePromptFromImage } from '@/api/promptGen'
 import { useAuthStore } from '@/store/auth'
 import { compressImage } from '@/utils/imageCompress'
 import PreflightModuleFieldCard from './preflight-workbench/preflight-module-field-card.vue'
@@ -185,9 +190,14 @@ import {
   resolveBindingRuntimeValue,
 } from '../workflow-runtime-utils'
 import {
+  TILE_SPLIT_TILE_FIELD_KEY,
+  TILE_SPLIT_REFERENCE_FIELD_KEY,
   TILE_SPLIT_BUILTIN_TEMPLATE_KEY,
+  TILE_SPLIT_UNDERSTAND_PRESET_ID,
   buildTileSplitPrompt,
   isTileSplitBuiltinModule,
+  normalizeTileSplitUnderstandText,
+  parseTileSplitItemCount,
 } from '../builtin-preflight-modules'
 
 defineOptions({ name: 'WorkflowPreflightWorkbench' })
@@ -571,10 +581,35 @@ function ensureModuleStateRuntimeDefaults(state, module) {
     state.tileSplitRegeneratePromptAppend = ''
   }
 
+  if (typeof state.tileSplitDetectedCount !== 'number') {
+    state.tileSplitDetectedCount = 0
+  }
+
+  if (typeof state.tileSplitUnderstandText !== 'string') {
+    state.tileSplitUnderstandText = ''
+  }
+
+  if (typeof state.tileSplitUnderstandError !== 'string') {
+    state.tileSplitUnderstandError = ''
+  }
+
+  if (typeof state.tileSplitUnderstanding !== 'boolean') {
+    state.tileSplitUnderstanding = false
+  }
+
+  if (typeof state.tileSplitUnderstandToken !== 'string') {
+    state.tileSplitUnderstandToken = ''
+  }
+
   if (!isTileSplitBuiltinModule(module)) {
     state.tileSplitGenerationMode = 'batch'
     state.tileSplitRegenerateIndexInput = ''
     state.tileSplitRegeneratePromptAppend = ''
+    state.tileSplitDetectedCount = 0
+    state.tileSplitUnderstandText = ''
+    state.tileSplitUnderstandError = ''
+    state.tileSplitUnderstanding = false
+    state.tileSplitUnderstandToken = ''
   }
 }
 
@@ -769,6 +804,13 @@ function isFieldUploadBusy(moduleId, field) {
 }
 
 function resolveOutputMaxItems(module) {
+  if (isTileSplitBuiltinModule(module)) {
+    const detectedCount = Number(getModuleState(module.id)?.tileSplitDetectedCount)
+    if (Number.isFinite(detectedCount) && detectedCount > 0) {
+      return Math.max(1, Math.floor(detectedCount))
+    }
+  }
+
   return Math.max(1, Number(module.generate?.count) || 1)
 }
 
@@ -786,6 +828,65 @@ function resolveOutputSelectableCount(module) {
   }
 
   return resolveOutputMaxItems(module)
+}
+
+function isTileSplitTileField(module, field) {
+  return isTileSplitBuiltinModule(module) && field?.bindKey === TILE_SPLIT_TILE_FIELD_KEY
+}
+
+function resetTileSplitUnderstandState(state) {
+  state.tileSplitDetectedCount = 0
+  state.tileSplitUnderstandText = ''
+  state.tileSplitUnderstandError = ''
+  state.tileSplitUnderstanding = false
+  state.tileSplitUnderstandToken = ''
+}
+
+function buildTileSplitUnderstandToken(moduleId, imageId) {
+  return `${moduleId}:${imageId}:${Date.now()}`
+}
+
+async function understandTileSplitImage(module, image) {
+  const state = getModuleState(module.id)
+  if (!(image?.file instanceof File)) {
+    resetTileSplitUnderstandState(state)
+    return
+  }
+
+  const token = buildTileSplitUnderstandToken(module.id, image.id)
+  state.tileSplitDetectedCount = 0
+  state.tileSplitUnderstandText = ''
+  state.tileSplitUnderstandError = ''
+  state.tileSplitUnderstanding = true
+  state.tileSplitUnderstandToken = token
+
+  try {
+    const result = await generatePromptFromImage({
+      file: image.file,
+      presetId: TILE_SPLIT_UNDERSTAND_PRESET_ID,
+    })
+
+    if (state.tileSplitUnderstandToken !== token) return
+
+    const understandText = normalizeTileSplitUnderstandText(result)
+    const detectedCount = parseTileSplitItemCount(understandText)
+
+    state.tileSplitUnderstandText = understandText
+    state.tileSplitDetectedCount = detectedCount
+    state.tileSplitUnderstandError = detectedCount ? '' : '未识别到商品数量'
+  } catch (error) {
+    if (state.tileSplitUnderstandToken !== token) return
+
+    state.tileSplitDetectedCount = 0
+    state.tileSplitUnderstandText = ''
+    state.tileSplitUnderstandError = error instanceof Error
+      ? error.message || '平铺图数量识别失败'
+      : '平铺图数量识别失败'
+  } finally {
+    if (state.tileSplitUnderstandToken === token) {
+      state.tileSplitUnderstanding = false
+    }
+  }
 }
 
 function getTileSplitGenerationMode(state) {
@@ -811,8 +912,8 @@ function handleTileSplitRegenerateIndexBlur(state) {
 
 function getTileSplitInputAssets(module) {
   const inputFields = getInputFields(module)
-  const tileField = inputFields.find(field => field.bindKey === 'tile_image')
-  const referenceField = inputFields.find(field => field.bindKey === 'reference_image')
+  const tileField = inputFields.find(field => field.bindKey === TILE_SPLIT_TILE_FIELD_KEY)
+  const referenceField = inputFields.find(field => field.bindKey === TILE_SPLIT_REFERENCE_FIELD_KEY)
   const tileImage = tileField ? getFieldImageList(module.id, tileField)[0] || null : null
   const referenceImage = referenceField ? getFieldImageList(module.id, referenceField)[0] || null : null
 
@@ -839,6 +940,7 @@ function canGenerateTileSplitModule(module) {
   const { tileImage, referenceImage } = getTileSplitInputAssets(module)
 
   if (!tileImage || !referenceImage) return false
+  if (state.tileSplitUnderstanding) return false
   if (getTileSplitGenerationMode(state) === 'single') {
     return getTileSplitRegenerateIndex(state) > 0
   }
@@ -855,6 +957,10 @@ function canGenerateModule(module) {
 }
 
 function getTileSplitGenerateButtonText(module, state = getModuleState(module.id)) {
+  if (state?.tileSplitUnderstanding) {
+    return '识别平铺图数量中'
+  }
+
   if (getTileSplitGenerationMode(state) === 'single') {
     const targetIndex = getTileSplitRegenerateIndex(state)
     return targetIndex ? `重新生成第 ${targetIndex} 个` : '重新生成指定图片'
@@ -1178,6 +1284,7 @@ function removeFieldImage(moduleId, field, imageId, options = {}) {
 
   const state = moduleStates[moduleId]
   if (!state) return
+  const module = preflightModules.value.find(item => item.id === moduleId)
   const currentList = getFieldImageList(moduleId, field)
   const target = currentList.find(item => item.id === imageId)
 
@@ -1186,6 +1293,10 @@ function removeFieldImage(moduleId, field, imageId, options = {}) {
   }
 
   state.values[field.bindKey] = currentList.filter(item => item.id !== imageId)
+
+  if (isTileSplitTileField(module, field)) {
+    resetTileSplitUnderstandState(state)
+  }
 }
 
 async function handleOutputImageUpload(module, file) {
@@ -1243,6 +1354,11 @@ function enqueueFieldImageUpload(moduleId, field, rawFile) {
   state.values[field.bindKey] = isMultiImageField(field)
     ? [...currentList, previewImage].slice(0, maxItems)
     : [previewImage]
+
+  const module = preflightModules.value.find(item => item.id === moduleId)
+  if (isTileSplitTileField(module, field)) {
+    void understandTileSplitImage(module, previewImage)
+  }
 
   const queueKey = buildFieldUploadQueueKey(moduleId, field)
   if (!Array.isArray(fieldUploadQueues[queueKey])) {
@@ -1558,6 +1674,11 @@ async function handleGenerateTileSplitModule(module) {
   const missingLabels = getTileSplitMissingInputLabels(module)
   if (missingLabels.length) {
     ElMessage.warning(`请先上传${missingLabels.join('、')}`)
+    return
+  }
+
+  if (state.tileSplitUnderstanding) {
+    ElMessage.warning('平铺图数量识别中，请稍后再生成')
     return
   }
 

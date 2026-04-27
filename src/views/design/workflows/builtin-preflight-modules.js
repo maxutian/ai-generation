@@ -2,6 +2,9 @@ export const TILE_SPLIT_BUILTIN_TEMPLATE_KEY = 'tile-split'
 export const TILE_SPLIT_MODULE_TYPE_VALUE = TILE_SPLIT_BUILTIN_TEMPLATE_KEY
 export const TILE_SPLIT_PROMPT_INDEX_TOKEN = '{{index}}'
 export const TILE_SPLIT_PROMPT_STRATEGY = 'index-loop'
+export const TILE_SPLIT_UNDERSTAND_PRESET_ID = 9
+export const TILE_SPLIT_TILE_FIELD_KEY = 'tile_image'
+export const TILE_SPLIT_REFERENCE_FIELD_KEY = 'reference_image'
 
 export const TILE_SPLIT_PROMPT_TEMPLATE = [
   `任务：从平铺图(第一张参考图)中按从左到右的顺序选取第 ${TILE_SPLIT_PROMPT_INDEX_TOKEN} 个颜色、图案或 logo，并替换到单个参考图(第二张参考图)上。`,
@@ -14,12 +17,12 @@ export const TILE_SPLIT_PROMPT_TEMPLATE = [
 
 export const TILE_SPLIT_DRAFT_FIELDS = [
   {
-    key: 'tile_image',
+    key: TILE_SPLIT_TILE_FIELD_KEY,
     label: '平铺图',
     description: '上传包含多个颜色、图案或 logo 的平铺图',
   },
   {
-    key: 'reference_image',
+    key: TILE_SPLIT_REFERENCE_FIELD_KEY,
     label: '单个参考图',
     description: '上传需要套用颜色、图案或 logo 的单个参考图',
   },
@@ -69,4 +72,39 @@ export function buildTileSplitPrompt(index, promptAppend = '') {
   return appendText
     ? `${basePrompt}\n追加要求：\n${appendText}`
     : basePrompt
+}
+
+export function normalizeTileSplitUnderstandText(result) {
+  if (typeof result === 'string') {
+    return result.trim()
+  }
+
+  if (!result || typeof result !== 'object') {
+    return ''
+  }
+
+  if (typeof result.prompt === 'string' && result.prompt.trim()) {
+    return result.prompt.trim()
+  }
+
+  if (typeof result.description === 'string' && result.description.trim()) {
+    return result.description.trim()
+  }
+
+  if (Array.isArray(result.tags) && result.tags.length) {
+    return result.tags
+      .map(tag => String(tag || '').trim())
+      .filter(Boolean)
+      .join(',')
+  }
+
+  return ''
+}
+
+export function parseTileSplitItemCount(value) {
+  return String(value || '')
+    .split(/[,&，、\n\r]+/)
+    .map(item => item.trim())
+    .filter(Boolean)
+    .length
 }
