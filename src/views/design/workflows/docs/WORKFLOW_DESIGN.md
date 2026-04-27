@@ -65,7 +65,9 @@ interface PreflightModuleDefinition extends WorkflowModuleBase {
 
 前置模块也可以通过 `ui.builtinTemplateKey` 标记前端内置模板。内置模板不接模板广场，不开放内部 prompt 编辑，弹窗只展示该模板允许配置的外层字段。
 
-当前内置模板为 `tile-split`（平铺图拆分）：
+当前内置模板包括 `tile-split`（平铺图拆分）和 `quick-sku`（快速SKU图）。
+
+`tile-split`：
 
 - `forms` 固定包含 `tile_image`（平铺图）和 `reference_image`（单个参考图）两个 `image_upload` 字段
 - `bindings` 固定为空，不消费其它前置模块输出
@@ -73,6 +75,18 @@ interface PreflightModuleDefinition extends WorkflowModuleBase {
 - 运行态参考图顺序固定为平铺图在前、单个参考图在后
 - 运行态上传 `tile_image` 后调用 `/api/v1/imagen/understand`，携带 `presetId: 9` 识别平铺图里的商品数量，并把手动数量输入框默认填为识别数量
 - 运行态支持“重新识别”和手动修正颜色数量；批量生成时优先按手动数量调用按序号构造的 prompt，其次使用识别数量，识别失败时回退 `generate.count`；单张重生成时用用户填写的序号和追加要求构造 prompt，并把结果追加到当前输出列表
+
+`quick-sku`：
+
+- `forms` 固定包含 `tile_image`（平铺图）一个 `image_upload` 字段
+- `bindings` 固定为空，不消费其它前置模块输出
+- `prompt.template` 保存默认 prompt，`prompt.strategy` 为 `sku-combination`
+- 运行态上传 `tile_image` 成功后调用 `/api/v1/imagen/understand`，携带 `presetId: 9` 按从左到右、从上到下顺序识别颜色
+- 运行态表格按识别序号生成列，单元格为颜色选择器，颜色选项来自识别结果；第一行默认使用识别到的原始排列
+- 第一行固定代表默认颜色组合，只读且不允许删除或生成
+- 用户可以重新识别、添加组合行、删除组合行，并在任意列留空；单行生成时把识别到的默认颜色组合和当前表格行的新颜色组合写入 prompt，生成结果追加到当前模块输出列表
+- 单行生成使用行级 loading，只锁定当前行，其它组合行仍可继续点击生成
+- 表格下方的“一次性生成 n 种组合”会生成除第一行外所有有值组合；批量生成和单行生成互斥，批量中禁用单行生成，任一单行生成中禁用批量生成
 
 ### 2.2 automation
 

@@ -373,13 +373,13 @@ import {
 } from './workflow-rich-text-utils'
 import {
   BUILTIN_PREFLIGHT_MODULE_TYPE_OPTIONS,
-  TILE_SPLIT_BUILTIN_TEMPLATE_KEY,
-  TILE_SPLIT_MODULE_TYPE_VALUE,
-  TILE_SPLIT_PROMPT_STRATEGY,
-  TILE_SPLIT_PROMPT_TEMPLATE,
-  createTileSplitDraftFields,
-  createTileSplitFormDefinitions,
-  isTileSplitBuiltinModule,
+  createBuiltinPreflightDraftFields,
+  createBuiltinPreflightFormDefinitions,
+  getBuiltinPreflightModuleTypeFromModule,
+  getBuiltinPreflightPromptStrategy,
+  getBuiltinPreflightPromptTemplate,
+  getBuiltinPreflightTemplateKey,
+  isBuiltinPreflightModuleType,
 } from '../builtin-preflight-modules'
 
 defineOptions({ name: 'WorkflowAddModuleDialog' })
@@ -446,7 +446,7 @@ const dialogTitle = computed(() =>
     : (isEditing.value ? '编辑自动化模块' : '添加自动化模块'),
 )
 const confirmButtonText = computed(() => (isEditing.value ? '保存修改' : '确认添加'))
-const isPreflightBuiltinMode = computed(() => preflightForm.outputType === TILE_SPLIT_MODULE_TYPE_VALUE)
+const isPreflightBuiltinMode = computed(() => isBuiltinPreflightModuleType(preflightForm.outputType))
 const isCustomPreflightImageMode = computed(() => preflightForm.outputType === 'image')
 const isPreflightImageMode = computed(() => preflightForm.outputType !== 'text')
 
@@ -612,10 +612,11 @@ function buildPreflightPromptDefinition() {
   if (!isPreflightImageMode.value) return undefined
 
   if (isPreflightBuiltinMode.value) {
+    const strategy = getBuiltinPreflightPromptStrategy(preflightForm.outputType)
     return {
-      template: TILE_SPLIT_PROMPT_TEMPLATE,
+      template: getBuiltinPreflightPromptTemplate(preflightForm.outputType),
       appendPrompt: false,
-      strategy: TILE_SPLIT_PROMPT_STRATEGY,
+      ...(strategy ? { strategy } : {}),
     }
   }
 
@@ -711,7 +712,7 @@ function buildPreflightFormDefinitions() {
   }
 
   if (isPreflightBuiltinMode.value) {
-    return createTileSplitFormDefinitions(createModuleId)
+    return createBuiltinPreflightFormDefinitions(preflightForm.outputType, createModuleId)
   }
 
   return preflightForm.fields.map(buildPreflightFieldDefinition)
@@ -803,7 +804,7 @@ function buildPreflightUiDefinition() {
   if (isPreflightBuiltinMode.value) {
     return {
       ...ui,
-      builtinTemplateKey: TILE_SPLIT_BUILTIN_TEMPLATE_KEY,
+      builtinTemplateKey: getBuiltinPreflightTemplateKey(preflightForm.outputType),
     }
   }
 
@@ -1011,16 +1012,17 @@ function applyAutomationDialogState(nextState) {
 
 function createPreflightDialogStateFromModule(module) {
   const textOutputField = module.forms.find(isTextOutputField)
-  const isTileSplitModule = isTileSplitBuiltinModule(module)
+  const builtinModuleType = getBuiltinPreflightModuleTypeFromModule(module)
+  const isBuiltinModule = Boolean(builtinModuleType)
 
   return {
     title: module.title || '',
-    dependencyIds: isTileSplitModule
+    dependencyIds: isBuiltinModule
       ? []
       : Array.from(new Set(module.bindings.map(binding => binding.sourceModuleId).filter(Boolean))),
-    prompt: isTileSplitModule ? TILE_SPLIT_PROMPT_TEMPLATE : module.prompt?.template || '',
-    fields: isTileSplitModule
-      ? createTileSplitDraftFields()
+    prompt: isBuiltinModule ? getBuiltinPreflightPromptTemplate(builtinModuleType) : module.prompt?.template || '',
+    fields: isBuiltinModule
+      ? createBuiltinPreflightDraftFields(builtinModuleType)
       : module.forms
           .filter(field => !isTextOutputField(field))
           .map((field, index) => ({
@@ -1030,8 +1032,8 @@ function createPreflightDialogStateFromModule(module) {
             maxItems: getDraftFieldMaxItems(field),
             type: resolvePreflightFieldType(field),
           })),
-    outputType: isTileSplitModule
-      ? TILE_SPLIT_MODULE_TYPE_VALUE
+    outputType: isBuiltinModule
+      ? builtinModuleType
       : module.output.valueType === 'text' ? 'text' : 'image',
     textOutputDefault: typeof textOutputField?.defaultValue === 'string' ? textOutputField.defaultValue : '',
     supportsGeneration: module.output.supportsGeneration !== false,
@@ -1111,16 +1113,16 @@ function sanitizeIdentifier(value) {
 watch(
   () => preflightForm.outputType,
   (value, previousValue) => {
-    if (value === TILE_SPLIT_MODULE_TYPE_VALUE) {
+    if (isBuiltinPreflightModuleType(value)) {
       preflightForm.supportsGeneration = true
       preflightForm.allowManualUpload = true
       preflightForm.dependencyIds = []
-      preflightForm.prompt = TILE_SPLIT_PROMPT_TEMPLATE
-      preflightForm.fields = createTileSplitDraftFields()
+      preflightForm.prompt = getBuiltinPreflightPromptTemplate(value)
+      preflightForm.fields = createBuiltinPreflightDraftFields(value)
       return
     }
 
-    if (previousValue === TILE_SPLIT_MODULE_TYPE_VALUE) {
+    if (isBuiltinPreflightModuleType(previousValue)) {
       preflightForm.prompt = ''
       preflightForm.fields = []
     }
