@@ -71,8 +71,8 @@ interface PreflightModuleDefinition extends WorkflowModuleBase {
 - `bindings` 固定为空，不消费其它前置模块输出
 - `prompt.template` 保存默认 prompt，`prompt.strategy` 为 `index-loop`
 - 运行态参考图顺序固定为平铺图在前、单个参考图在后
-- 运行态上传 `tile_image` 后调用 `/api/v1/imagen/understand`，携带 `presetId: 9` 识别平铺图里的商品数量
-- 批量生成时优先按识别数量调用按序号构造的 prompt，识别失败时回退 `generate.count`；单张重生成时用用户填写的序号和追加要求构造 prompt，并把结果追加到当前输出列表
+- 运行态上传 `tile_image` 后调用 `/api/v1/imagen/understand`，携带 `presetId: 9` 识别平铺图里的商品数量，并把手动数量输入框默认填为识别数量
+- 运行态支持“重新识别”和手动修正颜色数量；批量生成时优先按手动数量调用按序号构造的 prompt，其次使用识别数量，识别失败时回退 `generate.count`；单张重生成时用用户填写的序号和追加要求构造 prompt，并把结果追加到当前输出列表
 
 ### 2.2 automation
 

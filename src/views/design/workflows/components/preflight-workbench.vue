@@ -81,13 +81,17 @@
           :understanding="activeModuleState.tileSplitUnderstanding"
           :understand-text="activeModuleState.tileSplitUnderstandText"
           :detected-count="activeModuleState.tileSplitDetectedCount"
+          :manual-count="activeModuleState.tileSplitManualCount"
           :understand-error="activeModuleState.tileSplitUnderstandError"
+          :can-understand="activeTileSplitCanUnderstand"
           :readonly="props.readonly"
           :generating="activeModuleState.generating"
           @update:mode="value => activeModuleState.tileSplitGenerationMode = value"
           @update:index-input="value => handleTileSplitRegenerateIndexInput(activeModuleState, value)"
           @index-blur="handleTileSplitRegenerateIndexBlur(activeModuleState)"
           @update:prompt-append="value => activeModuleState.tileSplitRegeneratePromptAppend = value"
+          @update:manual-count="value => handleTileSplitManualCountInput(activeModuleState, value)"
+          @reunderstand="handleTileSplitReunderstand(activeModule)"
         />
 
         <PreflightResultSection
@@ -323,6 +327,14 @@ const activeModuleMentionItems = computed(() =>
         preflightRuntimeState.value,
       )
     : [],
+)
+
+const activeTileSplitCanUnderstand = computed(() =>
+  Boolean(
+    activeModule.value
+    && isTileSplitBuiltinModule(activeModule.value)
+    && getTileSplitInputAssets(activeModule.value).tileImage,
+  ),
 )
 
 const preflightRuntimeState = computed(() =>
@@ -585,6 +597,10 @@ function ensureModuleStateRuntimeDefaults(state, module) {
     state.tileSplitDetectedCount = 0
   }
 
+  if (typeof state.tileSplitManualCount !== 'number') {
+    state.tileSplitManualCount = 0
+  }
+
   if (typeof state.tileSplitUnderstandText !== 'string') {
     state.tileSplitUnderstandText = ''
   }
@@ -606,6 +622,7 @@ function ensureModuleStateRuntimeDefaults(state, module) {
     state.tileSplitRegenerateIndexInput = ''
     state.tileSplitRegeneratePromptAppend = ''
     state.tileSplitDetectedCount = 0
+    state.tileSplitManualCount = 0
     state.tileSplitUnderstandText = ''
     state.tileSplitUnderstandError = ''
     state.tileSplitUnderstanding = false
@@ -805,9 +822,15 @@ function isFieldUploadBusy(moduleId, field) {
 
 function resolveOutputMaxItems(module) {
   if (isTileSplitBuiltinModule(module)) {
-    const detectedCount = Number(getModuleState(module.id)?.tileSplitDetectedCount)
+    const state = getModuleState(module.id)
+    const manualCount = normalizeTileSplitCount(state?.tileSplitManualCount)
+    if (manualCount > 0) {
+      return manualCount
+    }
+
+    const detectedCount = normalizeTileSplitCount(state?.tileSplitDetectedCount)
     if (Number.isFinite(detectedCount) && detectedCount > 0) {
-      return Math.max(1, Math.floor(detectedCount))
+      return detectedCount
     }
   }
 
@@ -836,6 +859,7 @@ function isTileSplitTileField(module, field) {
 
 function resetTileSplitUnderstandState(state) {
   state.tileSplitDetectedCount = 0
+  state.tileSplitManualCount = 0
   state.tileSplitUnderstandText = ''
   state.tileSplitUnderstandError = ''
   state.tileSplitUnderstanding = false
@@ -846,10 +870,23 @@ function buildTileSplitUnderstandToken(moduleId, imageId) {
   return `${moduleId}:${imageId}:${Date.now()}`
 }
 
-async function understandTileSplitImage(module, image) {
+function normalizeTileSplitCount(value) {
+  const numeric = Number(value)
+  if (!Number.isFinite(numeric) || numeric < 1) return 0
+  return Math.floor(numeric)
+}
+
+async function understandTileSplitImage(module, image, options = {}) {
   const state = getModuleState(module.id)
   if (!(image?.file instanceof File)) {
-    resetTileSplitUnderstandState(state)
+    if (options.resetManualCount) {
+      state.tileSplitManualCount = 0
+    }
+    state.tileSplitDetectedCount = 0
+    state.tileSplitUnderstandText = ''
+    state.tileSplitUnderstandError = '平铺图缺少可识别的本地文件'
+    state.tileSplitUnderstanding = false
+    state.tileSplitUnderstandToken = ''
     return
   }
 
@@ -873,11 +910,15 @@ async function understandTileSplitImage(module, image) {
 
     state.tileSplitUnderstandText = understandText
     state.tileSplitDetectedCount = detectedCount
+    state.tileSplitManualCount = detectedCount
     state.tileSplitUnderstandError = detectedCount ? '' : '未识别到商品数量'
   } catch (error) {
     if (state.tileSplitUnderstandToken !== token) return
 
     state.tileSplitDetectedCount = 0
+    if (options.resetManualCount) {
+      state.tileSplitManualCount = 0
+    }
     state.tileSplitUnderstandText = ''
     state.tileSplitUnderstandError = error instanceof Error
       ? error.message || '平铺图数量识别失败'
@@ -887,6 +928,26 @@ async function understandTileSplitImage(module, image) {
       state.tileSplitUnderstanding = false
     }
   }
+}
+
+function handleTileSplitManualCountInput(state, value) {
+  if (!state) return
+  state.tileSplitManualCount = normalizeTileSplitCount(value)
+}
+
+function handleTileSplitReunderstand(module) {
+  if (props.readonly || !module) return
+
+  const state = getModuleState(module.id)
+  if (state.generating || state.tileSplitUnderstanding) return
+
+  const { tileImage } = getTileSplitInputAssets(module)
+  if (!tileImage) {
+    ElMessage.warning('请先上传平铺图')
+    return
+  }
+
+  void understandTileSplitImage(module, tileImage)
 }
 
 function getTileSplitGenerationMode(state) {
@@ -1357,7 +1418,8 @@ function enqueueFieldImageUpload(moduleId, field, rawFile) {
 
   const module = preflightModules.value.find(item => item.id === moduleId)
   if (isTileSplitTileField(module, field)) {
-    void understandTileSplitImage(module, previewImage)
+    resetTileSplitUnderstandState(state)
+    void understandTileSplitImage(module, previewImage, { resetManualCount: true })
   }
 
   const queueKey = buildFieldUploadQueueKey(moduleId, field)

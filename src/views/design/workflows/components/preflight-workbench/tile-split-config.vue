@@ -1,5 +1,4 @@
 <template>
-  <div class="workflow-builtin-config">
     <el-tabs
       :model-value="mode"
       class="workflow-builtin-mode-tabs"
@@ -12,8 +11,34 @@
         :disabled="readonly || generating"
       >
         <div class="workflow-builtin-tip">
-          按平铺图从左到右拆分，生成 {{ count }} 张结果图。
+          按平铺图从左到右，从上到下拆分，生成 {{ count }} 张结果图。
         </div>
+
+        <div class="workflow-builtin-count-tools">
+          <label class="workflow-builtin-count-field">
+            <span>颜色数量</span>
+            <el-input-number
+              :model-value="manualCount || undefined"
+              :disabled="readonly || generating || understanding"
+              :min="1"
+              :step="1"
+              controls-position="right"
+              placeholder="请输入数量"
+              @update:model-value="value => emit('update:manualCount', value)"
+            />
+          </label>
+
+          <el-button
+            plain
+            :icon="Refresh"
+            :loading="understanding"
+            :disabled="readonly || generating || !canUnderstand"
+            @click="emit('reunderstand')"
+          >
+            重新识别
+          </el-button>
+        </div>
+
         <div
           class="workflow-builtin-understand"
           :class="{
@@ -24,7 +49,7 @@
         >
           <span v-if="understanding">正在识别平铺图数量...</span>
           <span v-else-if="detectedCount">已识别 {{ detectedCount }} 个商品</span>
-          <span v-else-if="understandError">{{ understandError }}，使用默认生成数量</span>
+          <span v-else-if="understandError">{{ understandError }}，可手动输入数量</span>
           <span v-else>上传平铺图后自动识别商品数量</span>
           <p v-if="understandText && !understanding">识别结果：{{ understandText }}</p>
         </div>
@@ -47,7 +72,7 @@
               @update:model-value="value => emit('update:indexInput', value)"
               @blur="emit('index-blur')"
             />
-            <p>输入平铺图中从左到右的目标序号，结果会追加到当前结果中。</p>
+            <p>输入平铺图中从左到右，从上到下的目标序号，结果会追加到当前结果中。</p>
           </div>
 
           <div class="workflow-builtin-field">
@@ -65,10 +90,11 @@
         </div>
       </el-tab-pane>
     </el-tabs>
-  </div>
 </template>
 
 <script setup>
+import { Refresh } from '@element-plus/icons-vue'
+
 defineOptions({ name: 'TileSplitConfig' })
 
 defineProps({
@@ -100,9 +126,17 @@ defineProps({
     type: Number,
     default: 0,
   },
+  manualCount: {
+    type: Number,
+    default: 0,
+  },
   understandError: {
     type: String,
     default: '',
+  },
+  canUnderstand: {
+    type: Boolean,
+    default: false,
   },
   readonly: {
     type: Boolean,
@@ -119,6 +153,8 @@ const emit = defineEmits([
   'update:indexInput',
   'index-blur',
   'update:promptAppend',
+  'update:manualCount',
+  'reunderstand',
 ])
 </script>
 
@@ -141,6 +177,31 @@ const emit = defineEmits([
   font-size: 12px;
   line-height: 1.6;
   color: var(--text-secondary);
+}
+
+.workflow-builtin-count-tools {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.workflow-builtin-count-field {
+  min-width: 0;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.workflow-builtin-count-field span {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.workflow-builtin-count-field :deep(.el-input-number) {
+  width: 100%;
 }
 
 .workflow-builtin-understand {
@@ -170,6 +231,13 @@ const emit = defineEmits([
 .workflow-builtin-understand p {
   margin: 2px 0 0;
   color: var(--text-muted);
+}
+
+@media (max-width: 520px) {
+  .workflow-builtin-count-tools {
+    align-items: stretch;
+    flex-direction: column;
+  }
 }
 
 .workflow-builtin-form {
