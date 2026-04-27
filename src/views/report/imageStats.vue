@@ -101,7 +101,7 @@
                   size="small" class="model-tag"
                   :type="modelTagType(shortModelName(item.model))"
                 >
-                  {{ item.model }} / {{ item.resolution }} × {{ item.count }}
+                  {{ modelDisplayName(item.model) }} / {{ item.resolution }} × {{ item.count }}
                 </el-tag>
                 <span v-if="!(row.modelResolution || []).length" class="no-data">—</span>
               </div>
@@ -177,7 +177,7 @@
         <el-table-column label="模型" min-width="160">
           <template #default="{ row }">
             <el-tag size="small" :type="modelTagType(shortModelName(row.model))">
-              {{ shortModelName(row.model) }}
+              {{ modelDisplayName(row.model) }}
             </el-tag>
           </template>
         </el-table-column>
@@ -214,7 +214,10 @@ import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { ElMessage } from 'element-plus'
 import { PieChart, Refresh, User, Document, Picture, TrendCharts } from '@element-plus/icons-vue'
 import { getImageStats, getUserDetail } from '@/api/report'
+import { IMAGE_MODELS } from '@/api/imageStudio'
 import * as echarts from 'echarts'
+
+const MODEL_NAME_MAP = Object.fromEntries(IMAGE_MODELS.map(m => [m.id, m.name]))
 
 defineOptions({ name: 'ImageStatsReport' })
 
@@ -378,6 +381,11 @@ function imagePercent(images) {
 
 function shortDate(dateStr) {
   return dateStr ? dateStr.slice(5).replace('-', '/') : ''
+}
+
+function modelDisplayName(model) {
+  if (!model) return 'unknown'
+  return MODEL_NAME_MAP[model] || shortModelName(model)
 }
 
 function shortModelName(model) {
