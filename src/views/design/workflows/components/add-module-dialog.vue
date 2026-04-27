@@ -25,6 +25,21 @@
             </div>
 
             <div class="workflow-dialog-field workflow-dialog-field--full">
+              <label>模块类型</label>
+              <el-select
+                v-model="preflightForm.outputType"
+                placeholder="请选择模块类型"
+              >
+                <el-option
+                  v-for="option in preflightModuleTypeOptions"
+                  :key="option.value"
+                  :label="option.label"
+                  :value="option.value"
+                />
+              </el-select>
+            </div>
+
+            <div class="workflow-dialog-field workflow-dialog-field--full">
               <label>依赖项选择</label>
               <el-select
                 v-model="preflightForm.dependencyIds"
@@ -46,7 +61,7 @@
           </div>
         </section>
 
-        <section class="workflow-dialog-section">
+        <section v-if="isPreflightImageMode" class="workflow-dialog-section">
           <div class="workflow-dialog-section-head">
             <div>
               <h3>输入信息</h3>
@@ -54,13 +69,13 @@
 
             <div class="workflow-field-add-actions">
               <el-button plain :icon="CirclePlus" @click="addPreflightField('image')">
-                图片字段
+                图片输入
               </el-button>
               <el-button plain :icon="CirclePlus" @click="addPreflightField('number')">
-                数字字段
+                数字输入
               </el-button>
               <el-button plain :icon="CirclePlus" @click="addPreflightField('text')">
-                文本字段
+                文本输入
               </el-button>
             </div>
           </div>
@@ -133,16 +148,16 @@
           </div>
 
           <div v-else class="workflow-field-empty">
-            当前可以不添加输入项，直接配置输出信息。
+            如果生成的图片不需要参考图，可以不设置输入项
           </div>
 
           <div class="workflow-dialog-field workflow-dialog-field--full">
-            <label>内置 Prompt</label>
+            <label>内置提示词</label>
             <WorkflowRichTextEditor
               v-model="preflightForm.prompt"
               :rows="5"
               :mention-items="preflightPromptMentionItems"
-              placeholder="填写内置 prompt，用于提取文字或生成图片。"
+              placeholder="填写内置提示词，用于辅助AI生成图片。"
             />
             <div v-if="preflightPromptMentionItems.length" class="workflow-dialog-field-hint">
               输入 `@` 可插入依赖项或输入字段
@@ -156,35 +171,7 @@
           </div>
 
           <div class="workflow-dialog-grid">
-            <div class="workflow-dialog-field workflow-dialog-field--full">
-              <label>输出类型</label>
-              <el-radio-group v-model="preflightForm.outputType" class="workflow-output-type-group">
-                <el-radio-button label="image">图片</el-radio-button>
-                <el-radio-button label="text">文字</el-radio-button>
-              </el-radio-group>
-            </div>
-
-            <template v-if="preflightForm.outputType === 'image'">
-              <div class="workflow-dialog-field workflow-dialog-field--full">
-                <label>是否支持生成结果图</label>
-                <el-switch
-                  v-model="preflightForm.supportsGeneration"
-                  inline-prompt
-                  active-text="支持"
-                  inactive-text="关闭"
-                />
-              </div>
-
-              <div class="workflow-dialog-field workflow-dialog-field--full">
-                <label>是否支持直接上传输出图</label>
-                <el-switch
-                  v-model="preflightForm.allowManualUpload"
-                  inline-prompt
-                  active-text="支持"
-                  inactive-text="关闭"
-                />
-              </div>
-
+            <template v-if="isPreflightImageMode">
               <div class="workflow-dialog-field">
                 <label>图片比例</label>
                 <el-select v-model="preflightForm.aspectRatio">
@@ -396,6 +383,10 @@ const emit = defineEmits(['update:modelValue', 'submit'])
 
 const aspectRatioOptions = ['1:1', '3:4', '4:3', '9:16', '16:9']
 const resolutionOptions = ['1K', '2K', '4K']
+const preflightModuleTypeOptions = [
+  { label: '图片', value: 'image' },
+  { label: '文字', value: 'text' },
+]
 const DEFAULT_AUTOMATION_CONTINUE_GENERATE = true
 const DEFAULT_AUTOMATION_RESET_ON_REGENERATE = false
 const DEFAULT_AUTOMATION_SELECTABLE = true
@@ -430,6 +421,7 @@ const dialogTitle = computed(() =>
     : (isEditing.value ? '编辑自动化模块' : '添加自动化模块'),
 )
 const confirmButtonText = computed(() => (isEditing.value ? '保存修改' : '确认添加'))
+const isPreflightImageMode = computed(() => preflightForm.outputType === 'image')
 
 const preflightModules = computed(() =>
   props.modules
@@ -585,6 +577,8 @@ function buildPreflightModuleDefinition() {
 }
 
 function buildPreflightPromptDefinition() {
+  if (!isPreflightImageMode.value) return undefined
+
   const template = preflightForm.prompt.trim()
   if (!template) return undefined
 
@@ -633,6 +627,8 @@ function buildBindingKey(module, index) {
 }
 
 function buildPreflightFieldMentionDefinitions() {
+  if (!isPreflightImageMode.value) return []
+
   return preflightForm.fields
     .map((field, index) => ({
       bindKey: field.key.trim(),
@@ -668,13 +664,11 @@ function resolveDraftFieldValueType(field) {
 }
 
 function buildPreflightFormDefinitions() {
-  const forms = preflightForm.fields.map(buildPreflightFieldDefinition)
-
-  if (preflightForm.outputType === 'text') {
-    forms.push(buildTextOutputFieldDefinition())
+  if (!isPreflightImageMode.value) {
+    return [buildTextOutputFieldDefinition()]
   }
 
-  return forms
+  return preflightForm.fields.map(buildPreflightFieldDefinition)
 }
 
 function buildPreflightFieldDefinition(field) {
@@ -749,8 +743,8 @@ function buildPreflightOutputDefinition() {
     valueType: 'image_list',
     selectionMode: isSingle ? 'single' : 'multi',
     selectableCount,
-    supportsGeneration: preflightForm.supportsGeneration,
-    allowManualUpload: preflightForm.allowManualUpload,
+    supportsGeneration: true,
+    allowManualUpload: true,
     exposeOutputs: isSingle
       ? ['selected', 'selected_list', 'all_results']
       : ['selected_list', 'all_results'],
@@ -829,21 +823,23 @@ function validatePreflightForm() {
     return '请输入模块名称'
   }
 
-  for (let index = 0; index < preflightForm.fields.length; index += 1) {
-    const field = preflightForm.fields[index]
-    const fieldIndex = index + 1
-    const label = field.label.trim()
+  if (isPreflightImageMode.value) {
+    for (let index = 0; index < preflightForm.fields.length; index += 1) {
+      const field = preflightForm.fields[index]
+      const fieldIndex = index + 1
+      const label = field.label.trim()
 
-    if (!label) {
-      return `请输入第 ${fieldIndex} 个输入项的标题`
-    }
+      if (!label) {
+        return `请输入第 ${fieldIndex} 个输入项的标题`
+      }
 
-    if (field.type === 'image' && (!Number.isFinite(Number(field.maxItems)) || Number(field.maxItems) < 1)) {
-      return `第 ${fieldIndex} 个图片字段的上传数量至少为 1`
+      if (field.type === 'image' && (!Number.isFinite(Number(field.maxItems)) || Number(field.maxItems) < 1)) {
+        return `第 ${fieldIndex} 个图片字段的上传数量至少为 1`
+      }
     }
   }
 
-  if (preflightForm.outputType === 'image') {
+  if (isPreflightImageMode.value) {
     if (!preflightForm.aspectRatio) {
       return '请选择图片比例'
     }
@@ -972,7 +968,7 @@ function createPreflightDialogStateFromModule(module) {
     outputType: module.output.valueType === 'text' ? 'text' : 'image',
     textOutputDefault: typeof textOutputField?.defaultValue === 'string' ? textOutputField.defaultValue : '',
     supportsGeneration: module.output.supportsGeneration !== false,
-    allowManualUpload: Boolean(module.output.allowManualUpload),
+    allowManualUpload: module.output.allowManualUpload !== false,
     aspectRatio: module.generate?.aspectRatio || '1:1',
     resolution: module.generate?.resolution || '1K',
     count: Math.max(1, Number(module.generate?.count) || 1),
@@ -1048,9 +1044,14 @@ function sanitizeIdentifier(value) {
 watch(
   () => preflightForm.outputType,
   value => {
-    if (value !== 'image') {
-      preflightForm.allowManualUpload = false
+    if (value === 'image') {
+      preflightForm.supportsGeneration = true
+      preflightForm.allowManualUpload = true
+      return
     }
+
+    preflightForm.supportsGeneration = false
+    preflightForm.allowManualUpload = false
   },
 )
 
@@ -1228,10 +1229,6 @@ watch(
   color: var(--text-muted);
   font-size: 13px;
   text-align: center;
-}
-
-.workflow-output-type-group {
-  display: inline-flex;
 }
 
 .workflow-dialog-field :deep(.el-input-number),

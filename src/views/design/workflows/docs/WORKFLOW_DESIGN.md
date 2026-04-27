@@ -58,6 +58,11 @@ interface PreflightModuleDefinition extends WorkflowModuleBase {
 
 `output.selectableCount` 可以大于单次 `generate.count`，并直接决定 `selected` / `selected_list` 两类下游可消费通道的行为。
 
+编辑器里，前置模块通过“基本信息”中的“模块类型”选择图片或文字模式：
+
+- 图片模式保留输入信息配置，输出能力固定支持生成结果图和直接上传输出图，即 `output.supportsGeneration: true`、`output.allowManualUpload: true`
+- 文字模式隐藏输入信息，`forms` 只保存一个 `bindKey: 'output_text'` 的文字输出框，不携带图片生成配置
+
 ### 2.2 automation
 
 `automation` 负责中列的自动化扇出任务：
