@@ -1,0 +1,72 @@
+export const TILE_SPLIT_BUILTIN_TEMPLATE_KEY = 'tile-split'
+export const TILE_SPLIT_MODULE_TYPE_VALUE = TILE_SPLIT_BUILTIN_TEMPLATE_KEY
+export const TILE_SPLIT_PROMPT_INDEX_TOKEN = '{{index}}'
+export const TILE_SPLIT_PROMPT_STRATEGY = 'index-loop'
+
+export const TILE_SPLIT_PROMPT_TEMPLATE = [
+  `任务：从平铺图(第一张参考图)中按从左到右的顺序选取第 ${TILE_SPLIT_PROMPT_INDEX_TOKEN} 个颜色、图案或 logo，并替换到单个参考图(第二张参考图)上。`,
+  '要求：',
+  '1. 只替换颜色、图案或 logo，其它保持完全一致。',
+  '2. 必须保留单个参考图中的主体结构、角度、造型、材质、纹理、光影、背景和构图。',
+  '3. 平铺图只用于提取目标颜色、图案或 logo，不用于改变单个参考图的结构和视觉表现。',
+  '4. 输出为单个主体的 1:1 正方形产品图，统一为浅灰色明亮背景，附带摄影棚光影质感。',
+].join('\n')
+
+export const TILE_SPLIT_DRAFT_FIELDS = [
+  {
+    key: 'tile_image',
+    label: '平铺图',
+    description: '上传包含多个颜色、图案或 logo 的平铺图',
+  },
+  {
+    key: 'reference_image',
+    label: '单个参考图',
+    description: '上传需要套用颜色、图案或 logo 的单个参考图',
+  },
+]
+
+export const BUILTIN_PREFLIGHT_MODULE_TYPE_OPTIONS = [
+  { label: '平铺图拆分', value: TILE_SPLIT_MODULE_TYPE_VALUE },
+]
+
+export function isTileSplitBuiltinModule(module) {
+  return module?.ui?.builtinTemplateKey === TILE_SPLIT_BUILTIN_TEMPLATE_KEY
+}
+
+export function createTileSplitDraftFields() {
+  return TILE_SPLIT_DRAFT_FIELDS.map(field => ({
+    clientId: field.key,
+    type: 'image',
+    key: field.key,
+    label: field.label,
+    maxItems: 1,
+    description: field.description,
+    builtin: true,
+  }))
+}
+
+export function createTileSplitFormDefinitions(createId) {
+  return TILE_SPLIT_DRAFT_FIELDS.map(field => ({
+    id: typeof createId === 'function' ? createId() : field.key,
+    type: 'image_upload',
+    label: field.label,
+    bindKey: field.key,
+    valueType: 'image',
+    required: true,
+    placeholder: `请上传${field.label}`,
+    maxItems: 1,
+    description: field.description,
+  }))
+}
+
+export function buildTileSplitPrompt(index, promptAppend = '') {
+  const normalizedIndex = Math.max(1, Number(index) || 1)
+  const appendText = String(promptAppend || '').trim()
+  const basePrompt = TILE_SPLIT_PROMPT_TEMPLATE
+    .split(TILE_SPLIT_PROMPT_INDEX_TOKEN)
+    .join(String(normalizedIndex))
+
+  return appendText
+    ? `${basePrompt}\n追加要求：\n${appendText}`
+    : basePrompt
+}

@@ -63,6 +63,16 @@ interface PreflightModuleDefinition extends WorkflowModuleBase {
 - 图片模式保留输入信息配置，输出能力固定支持生成结果图和直接上传输出图，即 `output.supportsGeneration: true`、`output.allowManualUpload: true`
 - 文字模式隐藏输入信息，`forms` 只保存一个 `bindKey: 'output_text'` 的文字输出框，不携带图片生成配置
 
+前置模块也可以通过 `ui.builtinTemplateKey` 标记前端内置模板。内置模板不接模板广场，不开放内部 prompt 编辑，弹窗只展示该模板允许配置的外层字段。
+
+当前内置模板为 `tile-split`（平铺图拆分）：
+
+- `forms` 固定包含 `tile_image`（平铺图）和 `reference_image`（单个参考图）两个 `image_upload` 字段
+- `bindings` 固定为空，不消费其它前置模块输出
+- `prompt.template` 保存默认 prompt，`prompt.strategy` 为 `index-loop`
+- 运行态参考图顺序固定为平铺图在前、单个参考图在后
+- 批量生成时按 `generate.count` 调用按序号构造的 prompt；单张重生成时用用户填写的序号和追加要求构造 prompt，并把结果追加到当前输出列表
+
 ### 2.2 automation
 
 `automation` 负责中列的自动化扇出任务：
@@ -106,6 +116,7 @@ interface WorkflowImageAsset {
   sourceKey?: string
   sourceTitle?: string
   isObjectUrl?: boolean
+  metadata?: Record<string, unknown>
 }
 ```
 
@@ -356,5 +367,4 @@ interface WorkflowConfirmationMaterial {
 
 - 不改后端接口
 - 不接 `/v1/imagen/edit`
-- 不补 preflight 自身真实 AI 生图
 - automation 暂时沿用后端默认模型

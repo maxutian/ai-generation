@@ -39,7 +39,10 @@
               </el-select>
             </div>
 
-            <div class="workflow-dialog-field workflow-dialog-field--full">
+            <div
+              v-if="!isPreflightBuiltinMode"
+              class="workflow-dialog-field workflow-dialog-field--full"
+            >
               <label>依赖项选择</label>
               <el-select
                 v-model="preflightForm.dependencyIds"
@@ -67,7 +70,10 @@
               <h3>输入信息</h3>
             </div>
 
-            <div class="workflow-field-add-actions">
+            <div
+              v-if="isCustomPreflightImageMode"
+              class="workflow-field-add-actions"
+            >
               <el-button plain :icon="CirclePlus" @click="addPreflightField('image')">
                 图片输入
               </el-button>
@@ -91,10 +97,13 @@
                   <span class="workflow-field-type-badge">
                     {{ preflightFieldTypeLabelMap[field.type] }}
                   </span>
-                  <span>字段 {{ index + 1 }}</span>
+                  <span>{{ isPreflightBuiltinMode ? field.label : `字段 ${index + 1}` }}</span>
                 </div>
 
-                <div class="workflow-field-card-actions">
+                <div
+                  v-if="!isPreflightBuiltinMode"
+                  class="workflow-field-card-actions"
+                >
                   <el-button
                     text
                     :disabled="index === 0"
@@ -125,6 +134,7 @@
                   <label>标题</label>
                   <el-input
                     v-model="field.label"
+                    :disabled="isPreflightBuiltinMode"
                     maxlength="60"
                     placeholder="如：参考图"
                   />
@@ -137,6 +147,7 @@
                   <label>可上传图片数量</label>
                   <el-input-number
                     v-model="field.maxItems"
+                    :disabled="isPreflightBuiltinMode"
                     :min="1"
                     :step="1"
                     step-strictly
@@ -151,7 +162,10 @@
             如果生成的图片不需要参考图，可以不设置输入项
           </div>
 
-          <div class="workflow-dialog-field workflow-dialog-field--full">
+          <div
+            v-if="isCustomPreflightImageMode"
+            class="workflow-dialog-field workflow-dialog-field--full"
+          >
             <label>内置提示词</label>
             <WorkflowRichTextEditor
               v-model="preflightForm.prompt"
@@ -357,6 +371,16 @@ import {
   buildMentionItemsFromBindings,
   buildMentionItemsFromFormFields,
 } from './workflow-rich-text-utils'
+import {
+  BUILTIN_PREFLIGHT_MODULE_TYPE_OPTIONS,
+  TILE_SPLIT_BUILTIN_TEMPLATE_KEY,
+  TILE_SPLIT_MODULE_TYPE_VALUE,
+  TILE_SPLIT_PROMPT_STRATEGY,
+  TILE_SPLIT_PROMPT_TEMPLATE,
+  createTileSplitDraftFields,
+  createTileSplitFormDefinitions,
+  isTileSplitBuiltinModule,
+} from '../builtin-preflight-modules'
 
 defineOptions({ name: 'WorkflowAddModuleDialog' })
 
@@ -386,6 +410,7 @@ const resolutionOptions = ['1K', '2K', '4K']
 const preflightModuleTypeOptions = [
   { label: '图片', value: 'image' },
   { label: '文字', value: 'text' },
+  ...BUILTIN_PREFLIGHT_MODULE_TYPE_OPTIONS,
 ]
 const DEFAULT_AUTOMATION_CONTINUE_GENERATE = true
 const DEFAULT_AUTOMATION_RESET_ON_REGENERATE = false
@@ -421,7 +446,9 @@ const dialogTitle = computed(() =>
     : (isEditing.value ? '编辑自动化模块' : '添加自动化模块'),
 )
 const confirmButtonText = computed(() => (isEditing.value ? '保存修改' : '确认添加'))
-const isPreflightImageMode = computed(() => preflightForm.outputType === 'image')
+const isPreflightBuiltinMode = computed(() => preflightForm.outputType === TILE_SPLIT_MODULE_TYPE_VALUE)
+const isCustomPreflightImageMode = computed(() => preflightForm.outputType === 'image')
+const isPreflightImageMode = computed(() => preflightForm.outputType !== 'text')
 
 const preflightModules = computed(() =>
   props.modules
@@ -524,6 +551,8 @@ function handleConfirm() {
 }
 
 function addPreflightField(type) {
+  if (isPreflightBuiltinMode.value) return
+
   const generatedKey = createModuleId()
   preflightForm.fields.push({
     clientId: generatedKey,
@@ -563,7 +592,10 @@ function buildPreflightModuleDefinition() {
     bindings: buildPreflightBindings(),
     forms: buildPreflightFormDefinitions(),
     prompt,
-    generate: preflightForm.outputType === 'image'
+    generate: (
+      preflightForm.outputType === 'image'
+      || isPreflightBuiltinMode.value
+    )
       ? {
           count: preflightForm.count,
           aspectRatio: preflightForm.aspectRatio,
@@ -572,12 +604,20 @@ function buildPreflightModuleDefinition() {
         }
       : undefined,
     output,
-    ui: baseModule?.ui,
+    ui: buildPreflightUiDefinition(),
   }
 }
 
 function buildPreflightPromptDefinition() {
   if (!isPreflightImageMode.value) return undefined
+
+  if (isPreflightBuiltinMode.value) {
+    return {
+      template: TILE_SPLIT_PROMPT_TEMPLATE,
+      appendPrompt: false,
+      strategy: TILE_SPLIT_PROMPT_STRATEGY,
+    }
+  }
 
   const template = preflightForm.prompt.trim()
   if (!template) return undefined
@@ -589,6 +629,8 @@ function buildPreflightPromptDefinition() {
 }
 
 function buildPreflightBindings() {
+  if (isPreflightBuiltinMode.value) return []
+
   const moduleMap = new Map(preflightModules.value.map(module => [module.id, module]))
   const preservedBindingMap = new Map(
     (editingPreflightModule.value?.bindings || []).map(binding => [binding.sourceModuleId, binding]),
@@ -666,6 +708,10 @@ function resolveDraftFieldValueType(field) {
 function buildPreflightFormDefinitions() {
   if (!isPreflightImageMode.value) {
     return [buildTextOutputFieldDefinition()]
+  }
+
+  if (isPreflightBuiltinMode.value) {
+    return createTileSplitFormDefinitions(createModuleId)
   }
 
   return preflightForm.fields.map(buildPreflightFieldDefinition)
@@ -749,6 +795,20 @@ function buildPreflightOutputDefinition() {
       ? ['selected', 'selected_list', 'all_results']
       : ['selected_list', 'all_results'],
   }
+}
+
+function buildPreflightUiDefinition() {
+  const ui = { ...(editingPreflightModule.value?.ui || {}) }
+
+  if (isPreflightBuiltinMode.value) {
+    return {
+      ...ui,
+      builtinTemplateKey: TILE_SPLIT_BUILTIN_TEMPLATE_KEY,
+    }
+  }
+
+  delete ui.builtinTemplateKey
+  return Object.keys(ui).length ? ui : undefined
 }
 
 function buildAutomationModuleDefinition() {
@@ -951,21 +1011,28 @@ function applyAutomationDialogState(nextState) {
 
 function createPreflightDialogStateFromModule(module) {
   const textOutputField = module.forms.find(isTextOutputField)
+  const isTileSplitModule = isTileSplitBuiltinModule(module)
 
   return {
     title: module.title || '',
-    dependencyIds: Array.from(new Set(module.bindings.map(binding => binding.sourceModuleId).filter(Boolean))),
-    prompt: module.prompt?.template || '',
-    fields: module.forms
-      .filter(field => !isTextOutputField(field))
-      .map((field, index) => ({
-        clientId: field.id || `${field.bindKey}-${index + 1}`,
-        key: field.bindKey,
-        label: field.label || '',
-        maxItems: getDraftFieldMaxItems(field),
-        type: resolvePreflightFieldType(field),
-      })),
-    outputType: module.output.valueType === 'text' ? 'text' : 'image',
+    dependencyIds: isTileSplitModule
+      ? []
+      : Array.from(new Set(module.bindings.map(binding => binding.sourceModuleId).filter(Boolean))),
+    prompt: isTileSplitModule ? TILE_SPLIT_PROMPT_TEMPLATE : module.prompt?.template || '',
+    fields: isTileSplitModule
+      ? createTileSplitDraftFields()
+      : module.forms
+          .filter(field => !isTextOutputField(field))
+          .map((field, index) => ({
+            clientId: field.id || `${field.bindKey}-${index + 1}`,
+            key: field.bindKey,
+            label: field.label || '',
+            maxItems: getDraftFieldMaxItems(field),
+            type: resolvePreflightFieldType(field),
+          })),
+    outputType: isTileSplitModule
+      ? TILE_SPLIT_MODULE_TYPE_VALUE
+      : module.output.valueType === 'text' ? 'text' : 'image',
     textOutputDefault: typeof textOutputField?.defaultValue === 'string' ? textOutputField.defaultValue : '',
     supportsGeneration: module.output.supportsGeneration !== false,
     allowManualUpload: module.output.allowManualUpload !== false,
@@ -1043,7 +1110,21 @@ function sanitizeIdentifier(value) {
 
 watch(
   () => preflightForm.outputType,
-  value => {
+  (value, previousValue) => {
+    if (value === TILE_SPLIT_MODULE_TYPE_VALUE) {
+      preflightForm.supportsGeneration = true
+      preflightForm.allowManualUpload = true
+      preflightForm.dependencyIds = []
+      preflightForm.prompt = TILE_SPLIT_PROMPT_TEMPLATE
+      preflightForm.fields = createTileSplitDraftFields()
+      return
+    }
+
+    if (previousValue === TILE_SPLIT_MODULE_TYPE_VALUE) {
+      preflightForm.prompt = ''
+      preflightForm.fields = []
+    }
+
     if (value === 'image') {
       preflightForm.supportsGeneration = true
       preflightForm.allowManualUpload = true
@@ -1058,7 +1139,7 @@ watch(
 watch(
   () => preflightForm.count,
   (value, previousValue) => {
-    if (preflightForm.outputType !== 'image') return
+    if (!isPreflightImageMode.value) return
 
     const nextCount = Math.max(1, Number(value) || 1)
     const currentSelectableCount = Number(preflightForm.selectableCount)

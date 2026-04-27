@@ -175,6 +175,9 @@ export function normalizeWorkflowImageAsset(asset) {
     sourceKey: normalizeSourceLabel(asset.sourceKey),
     sourceTitle: normalizeSourceLabel(asset.sourceTitle),
     isObjectUrl: Boolean(asset.isObjectUrl ?? sourceType === 'local-file'),
+    metadata: asset.metadata && typeof asset.metadata === 'object' && !Array.isArray(asset.metadata)
+      ? { ...asset.metadata }
+      : {},
   }
 }
 

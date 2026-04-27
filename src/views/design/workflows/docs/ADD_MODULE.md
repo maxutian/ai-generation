@@ -106,6 +106,19 @@
 - `output.supportsGeneration: true`
 - `output.allowManualUpload: true`
 
+当前还支持前端内置前置模块。内置模块仍然通过“模块类型”选择器创建，但运行规则由前端固定，不开放内部 prompt 或动态输入项配置。
+
+`平铺图拆分` 是当前内置模块：
+
+- 保存 `ui.builtinTemplateKey: 'tile-split'`
+- 隐藏“依赖项选择”，`bindings` 固定为空
+- 输入项固定为两个图片上传字段：`tile_image`（平铺图）和 `reference_image`（单个参考图）
+- 隐藏新增输入项按钮，字段不可删除、排序或改名
+- 隐藏“内置提示词”，但 `prompt.template` 会保存默认模板，`prompt.strategy` 固定为 `index-loop`
+- 输出信息仍按图片模块配置 `generate.count`、图片比例、分辨率和 `output.selectableCount`
+
+运行时，`平铺图拆分` 使用第一张输入图作为平铺图，第二张输入图作为单个参考图。批量生成时按 `generate.count` 循环构造第 1、2、3... 个目标的 prompt；单张重生成时使用用户填写的序号，并允许追加本次重生成的补充要求。
+
 运行态上传规则也跟随配置：
 
 - 图片输入字段一次可选择的上传张数由字段自身 `maxItems` 决定
@@ -240,5 +253,4 @@
 
 - 不改后端接口
 - 不接 `/v1/imagen/edit`
-- 不补 preflight 自身真实 AI 生图
 - automation 暂时沿用后端默认模型
