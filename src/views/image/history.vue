@@ -89,7 +89,7 @@
               <el-tag v-if="(isAdmin || isViewingSub || subAccounts.length>0) && record.username" size="small" type="primary" class="record-user">
                 <span class="record-user-inner"><el-icon><User /></el-icon>{{ record.username }}</span>
               </el-tag>
-              <el-tag size="small" type="info" class="record-model">{{ record.model }}</el-tag>
+              <el-tag size="small" type="info" class="record-model">{{ modelDisplayName(record.model) }}</el-tag>
               <el-tag size="small" type="success" v-if="record.aspectRatio">{{ record.aspectRatio }}</el-tag>
               <el-tag size="small" type="warning" v-if="record.resolution">{{ record.resolution }}</el-tag>
             </div>
@@ -180,6 +180,9 @@ import { Clock, ArrowRight, ZoomIn, ChatLineRound, Refresh, User } from '@elemen
 import { useRouter } from 'vue-router'
 import { getImageHistory } from '@/api/imageHistory'
 import { IMAGE_MODELS } from '@/api/imageStudio'
+
+const MODEL_NAME_MAP = Object.fromEntries(IMAGE_MODELS.map(m => [m.id, m.name]))
+const modelDisplayName = (id) => MODEL_NAME_MAP[id] || id
 import { useImageTransferStore } from '@/store/imageTransfer'
 import { useAuthStore } from '@/store/auth'
 import { compressImage } from '@/utils/imageCompress'
