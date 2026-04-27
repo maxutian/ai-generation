@@ -92,7 +92,9 @@
           </template>
         </el-table-column>
         <el-table-column label="余额" prop="balanceAfter" width="100" align="center" />
-        <el-table-column label="说明" prop="description" />
+        <el-table-column label="说明">
+          <template #default="{ row }">{{ formatDescription(row.description) }}</template>
+        </el-table-column>
         <el-table-column label="子账号" width="120">
           <template #default="{ row }">
             <span v-if="row.subAccountUsername" style="color:#666;font-size:12px">
@@ -123,6 +125,17 @@ import { Refresh } from '@element-plus/icons-vue'
 import { getBalance, getTransactions, getPriceConfig } from '@/api/credits'
 import { listMySubAccounts } from '@/api/subAccount'
 import { useAuthStore } from '@/store/auth'
+import { IMAGE_MODELS } from '@/api/imageStudio'
+
+// 将 description 中的 model id 替换为可读名称
+function formatDescription(desc) {
+  if (!desc) return desc
+  let result = desc
+  for (const m of IMAGE_MODELS) {
+    result = result.replace(m.id, m.name)
+  }
+  return result
+}
 
 const authStore = useAuthStore()
 
