@@ -27,6 +27,7 @@ const componentMap = {
   'system/menu':        () => import('@/views/system/menu.vue'),
   'credit/balance':     () => import('@/views/credit/balance.vue'),
   'credit/admin':       () => import('@/views/credit/admin.vue'),
+  'credit/admin-mobile': () => import('@/views/credit/admin-mobile.vue'),
   'report/imageStats':  () => import('@/views/report/imageStats.vue'),
   'monitor/apiMonitorList': () => import('@/views/monitor/ApiMonitorList.vue'),
   'user/subAccountList':      () => import('@/views/user/SubAccountList.vue'),
@@ -56,6 +57,7 @@ const componentRouteNameMap = {
   'system/menu': 'SystemMenu',
   'credit/balance': 'CreditBalance',
   'credit/admin': 'CreditAdmin',
+  'credit/admin-mobile': 'CreditAdminMobile',
   'report/imageStats': 'ImageStatsReport',
 }
 
