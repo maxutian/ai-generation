@@ -14,13 +14,13 @@
 
 ## Gemini 方案评估
 
-整体方向合理，尤其是用 Composables 拆状态、上传、生成和剪贴板逻辑。但落到当前仓库时需要做几处调整。
+整体方向合理，尤其是用 hooks 拆状态、上传、生成和剪贴板逻辑。但落到当前仓库时需要做几处调整。
 
 1. 纯函数抽离是优先级最高、风险最低的一步。字段类型判断、输出选择规则、Quick SKU 行数据整理、OSS 路径去重、结果图标准化等逻辑可以先移动到 utils，不改变运行态结构。
 
-2. `useUploadManager` 可以拆，但不能孤立拆。上传队列会触发 Tile Split 数量识别、Quick SKU 颜色识别、预览 URL 回收和输出选择同步，因此 composable 需要通过回调注入这些业务动作，而不是直接依赖某个内置模块。
+2. `useUploadManager` 可以拆，但不能孤立拆。上传队列会触发 Tile Split 数量识别、Quick SKU 颜色识别、预览 URL 回收和输出选择同步，因此 hook 需要通过回调注入这些业务动作，而不是直接依赖某个内置模块。
 
-3. `useImageGeneration` 可行，但需要在策略层之后做。当前生成逻辑包含默认模块、Tile Split、Quick SKU 单行、Quick SKU 批量四条路径，先抽策略对象能避免 composable 里继续堆 `if/else`。
+3. `useImageGeneration` 可行，但需要在策略层之后做。当前生成逻辑包含默认模块、Tile Split、Quick SKU 单行、Quick SKU 批量四条路径，先抽策略对象能避免 hook 里继续堆 `if/else`。
 
 4. “把 Tile Split/Quick SKU 状态和生成逻辑全部下放到子组件”不建议一步到位。父组件需要统一维护运行态、依赖绑定、结果选中和确认区材料，子组件完全自持状态会让这些数据重新同步。更适合的边界是：先把内置模块逻辑拆为 hooks/strategies，`tile-split-config.vue` 和 `quick-sku-config.vue` 保持展示与交互事件组件；等运行态接口稳定后，再评估是否把局部表单交互下放。
 
@@ -33,6 +33,7 @@
 - 2026-04-28：已完成 M0，新增本文档。
 - 2026-04-28：已完成 M1，新增 `src/views/design/workflows/utils/preflight-workbench-utils.js`，并将字段规则、输出选择规则、内置模块辅助、生成结果标准化、OSS 路径去重和粘贴命名等 helper 从主组件移出。
 - 2026-04-28：已完成 M2，新增 `src/views/design/workflows/hooks/use-preflight-module-state.js`，承接 `moduleStates`、模块状态同步、字段默认值补齐、模块删除清理和组件卸载清理；主组件通过回调继续清理上传队列和同步输出选中。
+- 2026-04-28：已完成 M3，新增 `src/views/design/workflows/hooks/use-preflight-upload-manager.js`，承接上传状态、字段/输出上传队列、图片压缩预处理、OSS 替换、失败清理和上传中计数；Tile Split / Quick SKU 的识别触发继续通过页面回调注入。
 - 2026-04-28：`pnpm run build` 已通过。构建仍保留 Vite CJS API deprecation、动态/静态混合导入和 chunk size 体积警告，均为当前仓库既有构建警告。
 
 ### M0: 基线与计划文档
@@ -65,7 +66,7 @@
 
 边界：
 
-- composable 只负责模块状态生命周期。
+- hook 只负责模块状态生命周期。
 - 输出选择同步可通过参数回调传入，避免与结果选择逻辑互相引用。
 - 内置模块默认值初始化继续由 utils 提供，避免父组件重复维护字段。
 
@@ -82,7 +83,7 @@
 
 边界：
 
-- composable 负责队列、上传中状态、预览图替换、失败清理。
+- hook 负责队列、上传中状态、预览图替换、失败清理。
 - Tile Split/Quick SKU 的识别触发通过 `onFieldImageUploaded`、`onFieldImageRemoved`、`onFieldImageQueued` 这类回调注入。
 - 输出选择同步通过 `syncOutputSelection` 回调注入。
 
@@ -120,7 +121,7 @@
 
 边界：
 
-- 默认模块生成逻辑进入 generation composable。
+- 默认模块生成逻辑进入 generation hook。
 - Tile Split 和 Quick SKU 通过策略对象暴露 `canGenerate`、`getGenerateButtonText`、`generate`、`getResultBadge`。
 - 父组件不再直接 import `generateMultiple`。
 
@@ -137,7 +138,7 @@
 边界：
 
 - 粘贴目标解析仍依赖当前 active module 和上传 manager 能力。
-- 生命周期注册/注销由 composable 内部负责。
+- 生命周期注册/注销由 hook 内部负责。
 
 验收标准：
 

@@ -185,27 +185,25 @@
 </template>
 
 <script setup>
-import { computed, onActivated, onDeactivated, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Picture } from '@element-plus/icons-vue'
 import { generateMultiple } from '@/api/imageStudio'
 import { generatePromptFromImage } from '@/api/promptGen'
 import { useAuthStore } from '@/store/auth'
-import { compressImage } from '@/utils/imageCompress'
 import PreflightModuleFieldCard from './preflight-module-field-card.vue'
 import PreflightModuleTabs from './preflight-module-tabs.vue'
 import PreflightResultSection from './preflight-result-section.vue'
 import QuickSkuConfig from './quick-sku-config.vue'
 import TileSplitConfig from './tile-split-config.vue'
 import { usePreflightModuleState } from '../../hooks/use-preflight-module-state'
+import { usePreflightUploadManager } from '../../hooks/use-preflight-upload-manager'
 import {
   buildMentionItemsFromFormFields,
   renderBindingTemplateAsPlainText,
 } from '../../utils/workflow-rich-text-utils'
 import {
   buildWorkflowConfirmationMaterial,
-  createLocalWorkflowImageAsset,
-  ensureWorkflowImageAssetOnOss,
   ensureWorkflowImageAssetsOnOss,
   getResolvedBindingValueCount,
   renderWorkflowPromptTemplate,
@@ -213,7 +211,6 @@ import {
 } from '../../utils/workflow-runtime-utils'
 import {
   buildGeneratedOutputImages,
-  buildPastedImageName,
   buildQuickSkuPromptItems,
   buildQuickSkuUnderstandToken,
   buildRuntimeMentionItemsFromBindings,
@@ -230,7 +227,6 @@ import {
   getTileSplitRegenerateIndex,
   hasQuickSkuGenerationInProgress,
   isImageField,
-  isMultiImageField,
   isQuickSkuRowGenerating,
   normalizePreviewImageList,
   normalizeQuickSkuRowValues,
@@ -279,12 +275,8 @@ const previewVisible = ref(false)
 const previewUrlList = ref([])
 const previewIndex = ref(0)
 const pasteUploadTarget = ref(null)
-const imageUploadStates = reactive({})
-const fieldUploadQueues = reactive({})
-const fieldUploadProcessing = reactive({})
-const outputUploadQueues = reactive({})
-const outputUploadProcessing = reactive({})
 const authStore = useAuthStore()
+let uploadManager = null
 
 const preflightModules = computed(() =>
   props.modules
@@ -300,10 +292,38 @@ const {
   getModuleState,
 } = usePreflightModuleState({
   modules: () => preflightModules.value,
-  disposePreviewImage,
-  onModuleStateRemoved: cleanupUploadQueues,
+  disposePreviewImage: image => uploadManager?.disposePreviewImage(image),
+  onModuleStateRemoved: moduleId => uploadManager?.cleanupUploadQueues(moduleId),
   syncOutputSelection,
 })
+
+uploadManager = usePreflightUploadManager({
+  modules: () => preflightModules.value,
+  moduleStates,
+  getModuleState,
+  resolveOutputMaxItems,
+  syncOutputSelection,
+  onFieldImageQueued: handleFieldImageQueued,
+  onFieldImageUploaded: handleFieldImageUploaded,
+  onFieldImageRemoved: handleFieldImageRemoved,
+})
+
+const {
+  collectUploadingImageIds,
+  enqueueFieldImageUpload,
+  enqueueOutputImageUpload,
+  handleFieldImageUpload,
+  handleOutputImageUpload,
+  getModuleOutputUploadingCount,
+  getModuleUploadingCount,
+  isFieldUploadBusy,
+  isModuleOutputUploadBusy,
+  isModuleUploadBusy,
+  isWorkflowImageUploading,
+  preparePastedImageFile,
+  removeFieldImage,
+  removeOutputImage,
+} = uploadManager
 
 const activeModule = computed(() =>
   preflightModules.value.find(module => module.id === activeModuleId.value) || preflightModules.value[0] || null,
@@ -489,53 +509,6 @@ function isPreflightModule(module) {
   return module.type === 'preflight'
 }
 
-function cleanupUploadQueues(moduleId) {
-  const modulePrefix = `${moduleId}:`
-
-  Object.keys(fieldUploadQueues).forEach(key => {
-    if (!key.startsWith(modulePrefix)) return
-    if (Array.isArray(fieldUploadQueues[key])) {
-      fieldUploadQueues[key].forEach(disposePreviewImage)
-    }
-    delete fieldUploadQueues[key]
-    delete fieldUploadProcessing[key]
-  })
-
-  if (Array.isArray(outputUploadQueues[moduleId])) {
-    outputUploadQueues[moduleId].forEach(disposePreviewImage)
-  }
-  delete outputUploadQueues[moduleId]
-  delete outputUploadProcessing[moduleId]
-}
-
-function markImageUploading(imageId) {
-  if (!imageId) return
-  imageUploadStates[imageId] = true
-}
-
-function clearImageUploading(imageId) {
-  if (!imageId || !imageUploadStates[imageId]) return
-  delete imageUploadStates[imageId]
-}
-
-function isWorkflowImageUploading(image) {
-  return Boolean(image?.id && imageUploadStates[image.id])
-}
-
-function disposePreviewImage(image) {
-  clearImageUploading(image?.id)
-  revokePreviewImage(image)
-}
-
-function revokePreviewImage(image) {
-  if (!image?.url || !image.isObjectUrl) return
-  URL.revokeObjectURL(image.url)
-}
-
-function buildFieldUploadQueueKey(moduleId, field) {
-  return `${moduleId}:${field.bindKey}`
-}
-
 function getModuleTextOutput(module) {
   const outputField = getTextOutputField(module)
   if (!outputField) return ''
@@ -644,23 +617,6 @@ function canAppendFieldImages(moduleId, field) {
   return getFieldImageList(moduleId, field).length < getFieldMaxItems(field)
 }
 
-function collectUploadingImageIds(list, target = new Set()) {
-  normalizePreviewImageList(list).forEach(image => {
-    if (isWorkflowImageUploading(image)) {
-      target.add(image.id)
-    }
-  })
-  return target
-}
-
-function getFieldUploadingCount(moduleId, field) {
-  return collectUploadingImageIds(getFieldImageList(moduleId, field)).size
-}
-
-function isFieldUploadBusy(moduleId, field) {
-  return getFieldUploadingCount(moduleId, field) > 0
-}
-
 function resolveOutputMaxItems(module) {
   if (isTileSplitBuiltinModule(module)) {
     const state = getModuleState(module.id)
@@ -703,6 +659,37 @@ function isTileSplitTileField(module, field) {
 
 function isQuickSkuTileField(module, field) {
   return isQuickSkuBuiltinModule(module) && field?.bindKey === QUICK_SKU_TILE_FIELD_KEY
+}
+
+function handleFieldImageQueued({ module, field, state, previewImage }) {
+  if (!state) return
+
+  if (isTileSplitTileField(module, field)) {
+    resetTileSplitUnderstandState(state)
+    void understandTileSplitImage(module, previewImage)
+  }
+
+  if (isQuickSkuTileField(module, field)) {
+    resetQuickSkuState(state)
+  }
+}
+
+function handleFieldImageUploaded({ module, field, image }) {
+  if (isQuickSkuTileField(module, field)) {
+    void understandQuickSkuImage(module, image)
+  }
+}
+
+function handleFieldImageRemoved({ module, field, state }) {
+  if (!state) return
+
+  if (isTileSplitTileField(module, field)) {
+    resetTileSplitUnderstandState(state)
+  }
+
+  if (isQuickSkuTileField(module, field)) {
+    resetQuickSkuState(state)
+  }
 }
 
 function resetTileSplitUnderstandState(state) {
@@ -989,29 +976,6 @@ function canAppendOutputImages(module) {
     && getModuleOutputImages(module).length < resolveOutputMaxItems(module)
 }
 
-function getModuleOutputUploadingCount(module) {
-  return collectUploadingImageIds(getModuleOutputImages(module)).size
-}
-
-function isModuleOutputUploadBusy(module) {
-  return getModuleOutputUploadingCount(module) > 0
-}
-
-function getModuleUploadingCount(module) {
-  const uploadingIds = collectUploadingImageIds(getModuleOutputImages(module))
-
-  getInputFields(module).forEach(field => {
-    if (!isImageField(field)) return
-    collectUploadingImageIds(getFieldImageList(module.id, field), uploadingIds)
-  })
-
-  return uploadingIds.size
-}
-
-function isModuleUploadBusy(module) {
-  return getModuleUploadingCount(module) > 0
-}
-
 function getModuleBlockingUploadCount(module) {
   const uploadingIds = new Set()
 
@@ -1107,21 +1071,6 @@ function resolvePasteUploadTarget() {
   return fallbackTarget
 }
 
-async function prepareUploadedImageFile(file, options = {}) {
-  const compressedFile = await compressImage(file)
-  const resolvedName = typeof options.name === 'function'
-    ? options.name(compressedFile)
-    : options.name
-
-  if (!resolvedName || compressedFile.name === resolvedName) {
-    return compressedFile
-  }
-
-  return new File([compressedFile], resolvedName, {
-    type: compressedFile.type || file.type || 'image/jpeg',
-  })
-}
-
 async function handlePaste(e) {
   const items = Array.from(e.clipboardData?.items || [])
   const imageItems = items.filter(item => item.type.startsWith('image/'))
@@ -1138,9 +1087,7 @@ async function handlePaste(e) {
     const file = item.getAsFile()
     if (!file) continue
 
-    const rawFile = await prepareUploadedImageFile(file, {
-      name: compressedFile => buildPastedImageName(compressedFile, index),
-    })
+    const rawFile = await preparePastedImageFile(file, index)
 
     if (target.type === 'field') {
       const field = targetModule.forms.find(item => item.id === target.fieldId)
@@ -1270,252 +1217,6 @@ function buildModuleCardMeta(module) {
   }
 
   return dependencyText
-}
-
-async function handleFieldImageUpload(moduleId, field, file) {
-  const rawFile = file.raw
-  if (!rawFile || !isImageField(field)) return
-  const preparedFile = await prepareUploadedImageFile(rawFile)
-
-  enqueueFieldImageUpload(moduleId, field, preparedFile)
-}
-
-function removeFieldImage(moduleId, field, imageId, options = {}) {
-  if (!options.force && isFieldUploadBusy(moduleId, field)) return
-
-  const state = moduleStates[moduleId]
-  if (!state) return
-  const module = preflightModules.value.find(item => item.id === moduleId)
-  const currentList = getFieldImageList(moduleId, field)
-  const target = currentList.find(item => item.id === imageId)
-
-  if (target) {
-    disposePreviewImage(target)
-  }
-
-  state.values[field.bindKey] = currentList.filter(item => item.id !== imageId)
-
-  if (isTileSplitTileField(module, field)) {
-    resetTileSplitUnderstandState(state)
-  }
-
-  if (isQuickSkuTileField(module, field)) {
-    resetQuickSkuState(state)
-  }
-}
-
-async function handleOutputImageUpload(module, file) {
-  const rawFile = file.raw
-  if (!rawFile) return
-  const preparedFile = await prepareUploadedImageFile(rawFile)
-
-  enqueueOutputImageUpload(module.id, preparedFile, module)
-}
-
-function createUploadingPreviewImage(file) {
-  const previewImage = createPreviewImage(file)
-  markImageUploading(previewImage.id)
-  return previewImage
-}
-
-function replaceFieldImageAsset(moduleId, field, imageId, nextImage) {
-  const state = moduleStates[moduleId]
-  if (!state) return false
-
-  const currentList = getFieldImageList(moduleId, field)
-  const targetIndex = currentList.findIndex(item => item.id === imageId)
-  if (targetIndex < 0) return false
-
-  const nextList = currentList.slice()
-  nextList.splice(targetIndex, 1, nextImage)
-  state.values[field.bindKey] = nextList
-  return true
-}
-
-function replaceOutputImageAsset(moduleId, imageId, nextImage) {
-  const state = moduleStates[moduleId]
-  if (!state) return false
-
-  const targetIndex = state.outputImages.findIndex(item => item.id === imageId)
-  if (targetIndex < 0) return false
-
-  const nextImages = state.outputImages.slice()
-  nextImages.splice(targetIndex, 1, nextImage)
-  state.outputImages = nextImages
-  return true
-}
-
-function enqueueFieldImageUpload(moduleId, field, rawFile) {
-  const state = getModuleState(moduleId)
-  const currentList = getFieldImageList(moduleId, field)
-  const maxItems = getFieldMaxItems(field)
-
-  if (currentList.length >= maxItems) {
-    ElMessage.warning(`最多上传 ${maxItems} 张图片`)
-    return
-  }
-
-  const previewImage = createUploadingPreviewImage(rawFile)
-  state.values[field.bindKey] = isMultiImageField(field)
-    ? [...currentList, previewImage].slice(0, maxItems)
-    : [previewImage]
-
-  const module = preflightModules.value.find(item => item.id === moduleId)
-  if (isTileSplitTileField(module, field)) {
-    resetTileSplitUnderstandState(state)
-    void understandTileSplitImage(module, previewImage)
-  }
-
-  if (isQuickSkuTileField(module, field)) {
-    resetQuickSkuState(state)
-  }
-
-  const queueKey = buildFieldUploadQueueKey(moduleId, field)
-  if (!Array.isArray(fieldUploadQueues[queueKey])) {
-    fieldUploadQueues[queueKey] = []
-  }
-
-  fieldUploadQueues[queueKey].push(previewImage)
-  if (!fieldUploadProcessing[queueKey]) {
-    void processFieldImageUploadQueue(moduleId, field, queueKey)
-  }
-}
-
-function enqueueOutputImageUpload(moduleId, rawFile, module = preflightModules.value.find(item => item.id === moduleId) || activeModule.value) {
-  if (!module) return
-
-  const state = getModuleState(moduleId)
-  const maxItems = resolveOutputMaxItems(module)
-
-  if (state.outputImages.length >= maxItems) {
-    ElMessage.warning(`最多上传 ${maxItems} 张结果图`)
-    return
-  }
-
-  const previewImage = createUploadingPreviewImage(rawFile)
-  state.outputImages = [...state.outputImages, previewImage].slice(0, maxItems)
-  syncOutputSelection(module, state, { autoSelectFirst: true })
-
-  if (!Array.isArray(outputUploadQueues[moduleId])) {
-    outputUploadQueues[moduleId] = []
-  }
-
-  outputUploadQueues[moduleId].push(previewImage)
-  if (!outputUploadProcessing[moduleId]) {
-    void processOutputImageUploadQueue(module)
-  }
-}
-
-async function processFieldImageUploadQueue(moduleId, field, queueKey) {
-  fieldUploadProcessing[queueKey] = true
-  const module = preflightModules.value.find(item => item.id === moduleId)
-
-  try {
-    while (fieldUploadQueues[queueKey]?.length) {
-      const nextImages = fieldUploadQueues[queueKey].splice(0, fieldUploadQueues[queueKey].length)
-      if (!nextImages.length) break
-
-      const settledResults = await Promise.allSettled(
-        nextImages.map(nextImage => ensureWorkflowImageAssetOnOss(nextImage)),
-      )
-
-      let successCount = 0
-      let failedCount = 0
-
-      settledResults.forEach((result, index) => {
-        const previewImage = nextImages[index]
-
-        if (result.status === 'fulfilled') {
-          clearImageUploading(previewImage.id)
-          const replaced = replaceFieldImageAsset(moduleId, field, previewImage.id, result.value)
-          if (!replaced) {
-            revokePreviewImage(previewImage)
-          } else if (isQuickSkuTileField(module, field)) {
-            void understandQuickSkuImage(module, result.value)
-          }
-          successCount += 1
-          return
-        }
-
-        removeFieldImage(moduleId, field, previewImage.id, { force: true })
-        failedCount += 1
-      })
-
-      if (!successCount && failedCount) {
-        ElMessage.error('图片上传失败，请稍后重试')
-        continue
-      }
-
-      if (failedCount > 0) {
-        ElMessage.error('部分图片上传失败，请稍后重试')
-      }
-    }
-  } finally {
-    delete fieldUploadProcessing[queueKey]
-    delete fieldUploadQueues[queueKey]
-  }
-}
-
-async function processOutputImageUploadQueue(module) {
-  outputUploadProcessing[module.id] = true
-
-  try {
-    while (outputUploadQueues[module.id]?.length) {
-      const nextImages = outputUploadQueues[module.id].splice(0, outputUploadQueues[module.id].length)
-      if (!nextImages.length) break
-
-      const settledResults = await Promise.allSettled(
-        nextImages.map(nextImage => ensureWorkflowImageAssetOnOss(nextImage)),
-      )
-
-      let successCount = 0
-      let failedCount = 0
-
-      settledResults.forEach((result, index) => {
-        const previewImage = nextImages[index]
-
-        if (result.status === 'fulfilled') {
-          clearImageUploading(previewImage.id)
-          const replaced = replaceOutputImageAsset(module.id, previewImage.id, result.value)
-          if (!replaced) {
-            revokePreviewImage(previewImage)
-          }
-          successCount += 1
-          return
-        }
-
-        removeOutputImage(module, previewImage.id, { force: true })
-        failedCount += 1
-      })
-
-      if (!successCount && failedCount) {
-        ElMessage.error('结果图上传失败，请稍后重试')
-        continue
-      }
-
-      if (failedCount > 0) {
-        ElMessage.error('部分结果图上传失败，请稍后重试')
-      }
-    }
-  } finally {
-    delete outputUploadProcessing[module.id]
-    delete outputUploadQueues[module.id]
-  }
-}
-
-function removeOutputImage(module, imageId, options = {}) {
-  if (!options.force && isModuleOutputUploadBusy(module)) return
-
-  const state = moduleStates[module.id]
-  if (!state) return
-  const target = state.outputImages.find(item => item.id === imageId)
-
-  if (target) {
-    disposePreviewImage(target)
-  }
-
-  state.outputImages = state.outputImages.filter(item => item.id !== imageId)
-  syncOutputSelection(module, state)
 }
 
 function removeModulePreviewImage(module) {
@@ -2006,10 +1707,6 @@ function getNextTileSplitRegenerateRound(module, targetIndex) {
   return getModuleOutputImages(module)
     .filter(image => Number(image?.metadata?.regenerateIndex) === normalizedTargetIndex)
     .length + 1
-}
-
-function createPreviewImage(file) {
-  return createLocalWorkflowImageAsset(file)
 }
 
 function openImagePreview(list, targetId) {
