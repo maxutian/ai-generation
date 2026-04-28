@@ -378,6 +378,7 @@ import {
   buildMentionItemsFromFormFields,
 } from '../utils/workflow-rich-text-utils'
 import {
+  BUILTIN_PREFLIGHT_SELECTABLE_COUNT_DEFAULT,
   BUILTIN_PREFLIGHT_MODULE_TYPE_OPTIONS,
   createBuiltinPreflightDraftFields,
   createBuiltinPreflightFormDefinitions,
@@ -824,7 +825,7 @@ function resolvePreflightGenerateCount() {
 }
 
 function resolvePreflightSelectableCountForSave() {
-  if (isPreflightBuiltinMode.value) return 1
+  if (isPreflightBuiltinMode.value) return BUILTIN_PREFLIGHT_SELECTABLE_COUNT_DEFAULT
   return normalizePreflightSelectableCount(preflightForm.selectableCount)
 }
 
@@ -1057,7 +1058,9 @@ function createPreflightDialogStateFromModule(module) {
     aspectRatio: module.generate?.aspectRatio || '1:1',
     resolution: module.generate?.resolution || '1K',
     count: isBuiltinModule ? 1 : Math.max(1, Number(module.generate?.count) || 1),
-    selectableCount: isBuiltinModule ? 1 : resolvePreflightSelectableCountFromModule(module),
+    selectableCount: isBuiltinModule
+      ? BUILTIN_PREFLIGHT_SELECTABLE_COUNT_DEFAULT
+      : resolvePreflightSelectableCountFromModule(module),
   }
 }
 
@@ -1136,13 +1139,14 @@ watch(
       preflightForm.prompt = getBuiltinPreflightPromptTemplate(value)
       preflightForm.fields = createBuiltinPreflightDraftFields(value)
       preflightForm.count = 1
-      preflightForm.selectableCount = 1
+      preflightForm.selectableCount = BUILTIN_PREFLIGHT_SELECTABLE_COUNT_DEFAULT
       return
     }
 
     if (isBuiltinPreflightModuleType(previousValue)) {
       preflightForm.prompt = ''
       preflightForm.fields = []
+      preflightForm.selectableCount = Math.max(1, Number(preflightForm.count) || 1)
     }
 
     if (value === 'image') {

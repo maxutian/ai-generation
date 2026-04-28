@@ -81,6 +81,7 @@
           :understanding="activeModuleState.tileSplitUnderstanding"
           :understand-text="activeModuleState.tileSplitUnderstandText"
           :detected-count="activeModuleState.tileSplitDetectedCount"
+          :manual-count="activeModuleState.tileSplitManualCount"
           :understand-error="activeModuleState.tileSplitUnderstandError"
           :can-understand="activeTileSplitCanUnderstand"
           :readonly="props.readonly"
@@ -89,6 +90,7 @@
           @update:index-input="value => tileSplitPreflight.handleRegenerateIndexInput(activeModuleState, value)"
           @index-blur="tileSplitPreflight.handleRegenerateIndexBlur(activeModuleState)"
           @update:prompt-append="value => activeModuleState.tileSplitRegeneratePromptAppend = value"
+          @update:manual-count="value => tileSplitPreflight.handleManualCountInput(activeModuleState, value)"
           @reunderstand="tileSplitPreflight.handleReunderstand(activeModule)"
         />
 

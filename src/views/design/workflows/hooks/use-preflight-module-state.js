@@ -151,6 +151,10 @@ function ensureModuleStateRuntimeDefaults(state, module) {
     state.tileSplitDetectedCount = 0
   }
 
+  if (typeof state.tileSplitManualCount !== 'number') {
+    state.tileSplitManualCount = 0
+  }
+
   if (typeof state.tileSplitUnderstandText !== 'string') {
     state.tileSplitUnderstandText = ''
   }
@@ -208,6 +212,7 @@ function ensureModuleStateRuntimeDefaults(state, module) {
     state.tileSplitRegenerateIndexInput = ''
     state.tileSplitRegeneratePromptAppend = ''
     state.tileSplitDetectedCount = 0
+    state.tileSplitManualCount = 0
     state.tileSplitUnderstandText = ''
     state.tileSplitUnderstandError = ''
     state.tileSplitUnderstanding = false

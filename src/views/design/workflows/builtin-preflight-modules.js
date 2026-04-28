@@ -7,6 +7,7 @@ export const TILE_SPLIT_TILE_FIELD_KEY = 'tile_image'
 export const TILE_SPLIT_REFERENCE_FIELD_KEY = 'reference_image'
 export const QUICK_SKU_BUILTIN_TEMPLATE_KEY = 'quick-sku'
 export const QUICK_SKU_MODULE_TYPE_VALUE = QUICK_SKU_BUILTIN_TEMPLATE_KEY
+export const BUILTIN_PREFLIGHT_SELECTABLE_COUNT_DEFAULT = 99
 export const QUICK_SKU_PROMPT_DEFAULT_COLORS_TOKEN = '{{defaultColors}}'
 export const QUICK_SKU_PROMPT_COLORS_TOKEN = '{{colors}}'
 export const QUICK_SKU_PROMPT_STRATEGY = 'sku-combination'

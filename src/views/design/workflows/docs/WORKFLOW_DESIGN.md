@@ -63,7 +63,7 @@ interface PreflightModuleDefinition extends WorkflowModuleBase {
 - 图片模式保留输入信息配置，输出能力固定支持生成结果图和直接上传输出图，即 `output.supportsGeneration: true`、`output.allowManualUpload: true`
 - 文字模式隐藏输入信息，`forms` 只保存一个 `bindKey: 'output_text'` 的文字输出框，不携带图片生成配置
 
-前置模块也可以通过 `ui.builtinTemplateKey` 标记前端内置模板。内置模板不接模板广场，不开放内部 prompt、动态输入项、`generate.count` 或 `output.selectableCount` 编辑；弹窗只展示该模板允许配置的外层字段。保存时内置模板的 `generate.count` 与 `output.selectableCount` 默认写入 `1`，运行态再按模板规则派生真实数量。
+前置模块也可以通过 `ui.builtinTemplateKey` 标记前端内置模板。内置模板不接模板广场，不开放内部 prompt、动态输入项、`generate.count` 或 `output.selectableCount` 编辑；弹窗只展示该模板允许配置的外层字段。保存时内置模板的 `generate.count` 默认写入 `1`，`output.selectableCount` 默认写入 `99`，运行态再按模板规则派生真实数量。
 
 当前内置模板包括 `tile-split`（平铺图拆分）和 `quick-sku`（快速SKU图）。
 
@@ -73,8 +73,10 @@ interface PreflightModuleDefinition extends WorkflowModuleBase {
 - `bindings` 固定为空，不消费其它前置模块输出
 - `prompt.template` 保存默认 prompt，`prompt.strategy` 为 `index-loop`
 - 运行态参考图顺序固定为平铺图在前、单个参考图在后
-- 运行态上传 `tile_image` 后调用 `/api/v1/imagen/understand`，携带 `presetId: 9` 识别平铺图里的商品数量
-- 运行态支持“重新识别”；批量生成数量和可选数量优先使用识别出的商品数，识别失败时回退默认值 `1`；单张重生成时用用户填写的序号和追加要求构造 prompt，并把结果追加到当前输出列表
+- 运行态上传 `tile_image` 后调用 `/api/v1/imagen/understand`，携带 `presetId: 9` 识别平铺图里的商品数量，并把“商品数量”输入框默认回填为识别数量
+- 运行态支持“重新识别”和手动修正“商品数量”；批量生成数量和可选数量优先使用手动数量，其次使用识别出的商品数，识别失败时回退默认值 `1`
+- `understand` 返回的颜色列表只用于前端推导商品数量，不直接展示，也不会带入最终 prompt；只要识别成功，运行态统一反馈“识别到 n 个商品”
+- 单张重生成时用用户填写的序号和追加要求构造 prompt，并把结果追加到当前输出列表；批量/单张 prompt 都只使用从左到右、从上到下的目标序号，不拼接识别到的颜色文本
 
 `quick-sku`：
 

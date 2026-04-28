@@ -48,6 +48,12 @@ export function useTileSplitPreflight(options = {}) {
 
   function resolveOutputCount(module) {
     const state = getModuleState(module.id)
+    const manualCount = normalizeTileSplitCount(state?.tileSplitManualCount)
+
+    if (manualCount > 0) {
+      return manualCount
+    }
+
     const detectedCount = normalizeTileSplitCount(state?.tileSplitDetectedCount)
 
     if (detectedCount > 0) {
@@ -63,16 +69,20 @@ export function useTileSplitPreflight(options = {}) {
 
   function resetUnderstandState(state) {
     state.tileSplitDetectedCount = 0
+    state.tileSplitManualCount = 0
     state.tileSplitUnderstandText = ''
     state.tileSplitUnderstandError = ''
     state.tileSplitUnderstanding = false
     state.tileSplitUnderstandToken = ''
   }
 
-  async function understandImage(module, image) {
+  async function understandImage(module, image, options = {}) {
     const state = getModuleState(module.id)
 
     if (!(image?.file instanceof File)) {
+      if (options.resetManualCount) {
+        state.tileSplitManualCount = 0
+      }
       state.tileSplitDetectedCount = 0
       state.tileSplitUnderstandText = ''
       state.tileSplitUnderstandError = '平铺图缺少可识别的本地文件'
@@ -99,13 +109,21 @@ export function useTileSplitPreflight(options = {}) {
       const understandText = normalizeTileSplitUnderstandText(result)
       const detectedCount = parseTileSplitItemCount(understandText)
 
-      state.tileSplitUnderstandText = understandText
+      // The understand result is only used to derive how many products exist in
+      // the tile image. Prompt assembly stays index-based to avoid injecting
+      // noisy color labels back into the generation request, and the displayed
+      // summary is normalized to a fixed "识别到 n 个商品" format.
+      state.tileSplitUnderstandText = buildTileSplitUnderstandText(detectedCount)
       state.tileSplitDetectedCount = detectedCount
+      state.tileSplitManualCount = detectedCount
       state.tileSplitUnderstandError = detectedCount ? '' : '未识别到商品数量'
     } catch (error) {
       if (state.tileSplitUnderstandToken !== token) return
 
       state.tileSplitDetectedCount = 0
+      if (options.resetManualCount) {
+        state.tileSplitManualCount = 0
+      }
       state.tileSplitUnderstandText = ''
       state.tileSplitUnderstandError = error instanceof Error
         ? error.message || '平铺图数量识别失败'
@@ -121,7 +139,7 @@ export function useTileSplitPreflight(options = {}) {
     if (!state || !isTileField(module, field)) return
 
     resetUnderstandState(state)
-    void understandImage(module, previewImage)
+    void understandImage(module, previewImage, { resetManualCount: true })
   }
 
   function handleFieldImageRemoved({ module, field, state }) {
@@ -150,6 +168,11 @@ export function useTileSplitPreflight(options = {}) {
     }
 
     void understandImage(module, tileImage)
+  }
+
+  function handleManualCountInput(state, value) {
+    if (!state) return
+    state.tileSplitManualCount = normalizeTileSplitCount(value)
   }
 
   function handleRegenerateIndexInput(state, value) {
@@ -340,6 +363,7 @@ export function useTileSplitPreflight(options = {}) {
     getInputAssets,
     handleFieldImageQueued,
     handleFieldImageRemoved,
+    handleManualCountInput,
     handleRegenerateIndexBlur,
     handleRegenerateIndexInput,
     handleReunderstand,
@@ -353,6 +377,11 @@ function getNextRegenerateRound(outputImages = [], targetIndex) {
   return outputImages
     .filter(image => Number(image?.metadata?.regenerateIndex) === normalizedTargetIndex)
     .length + 1
+}
+
+function buildTileSplitUnderstandText(count) {
+  const normalizedCount = normalizeTileSplitCount(count)
+  return normalizedCount ? `识别到 ${normalizedCount} 个商品` : ''
 }
 
 function resolveOption(option) {
