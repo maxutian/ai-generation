@@ -27,9 +27,9 @@
 ### 涉及文件
 
 - `src/views/design/workflows/types/workflow.ts`
-- `src/views/design/workflows/components/workflow-rich-text-utils.ts`
+- `src/views/design/workflows/utils/workflow-rich-text-utils.js`
 - `src/api/imageStudio.js`
-- 新增 workflow runtime helper 文件
+- `src/views/design/workflows/utils/workflow-runtime-utils.js`
 
 ### 验收标准
 
@@ -41,7 +41,7 @@
 
 ### 目标
 
-- 让 `preflight-workbench.vue` 不只发“依赖满足数量”，还要发出 automation 真正可消费的输出内容。
+- 让 `preflight-workbench/index.vue` 不只发“依赖满足数量”，还要发出 automation 真正可消费的输出内容。
 
 ### 任务
 
@@ -59,7 +59,7 @@
 
 ### 涉及文件
 
-- `src/views/design/workflows/components/preflight-workbench.vue`
+- `src/views/design/workflows/components/preflight-workbench/index.vue`
 - `src/views/design/workflows/editor.vue`
 - `src/views/design/workflows/runtime.vue`
 

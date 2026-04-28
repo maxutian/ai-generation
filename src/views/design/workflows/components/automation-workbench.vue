@@ -307,7 +307,7 @@ import {
   renderWorkflowPromptTemplate,
   resolveBindingRuntimeValue,
   resolveBindingRuntimeValues,
-} from '../workflow-runtime-utils'
+} from '../utils/workflow-runtime-utils'
 
 defineOptions({ name: 'WorkflowAutomationWorkbench' })
 

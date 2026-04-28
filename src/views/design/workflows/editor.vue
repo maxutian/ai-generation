@@ -147,7 +147,7 @@ import {
 import { createAiTemplate, getAiTemplate, updateAiTemplate } from '@/api/aiTemplate'
 import AddModuleDialog from './components/add-module-dialog.vue'
 import AutomationWorkbench from './components/automation-workbench.vue'
-import PreflightWorkbench from './components/preflight-workbench.vue'
+import PreflightWorkbench from './components/preflight-workbench/index.vue'
 import {
   AI_TEMPLATE_TYPE,
   buildWorkflowTemplateTabTitle,
@@ -158,7 +158,7 @@ import {
   normalizeTemplateId,
   normalizeWorkflowDefinition,
   normalizeWorkflowId,
-} from './workflow-template-utils'
+} from './utils/workflow-template-utils'
 
 defineOptions({ name: 'WorkflowEditorPage' })
 

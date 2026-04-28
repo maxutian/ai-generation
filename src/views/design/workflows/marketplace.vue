@@ -83,7 +83,7 @@ import {
   formatTemplateTime,
   normalizeAiTemplateListResponse,
   normalizeWorkflowDefinition,
-} from './workflow-template-utils'
+} from './utils/workflow-template-utils'
 
 defineOptions({ name: 'WorkflowMarketplacePage' })
 

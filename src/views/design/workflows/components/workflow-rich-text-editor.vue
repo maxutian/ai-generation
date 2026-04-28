@@ -27,7 +27,7 @@ import WorkflowRichTextMentionList from './workflow-rich-text-mention-list.vue'
 import {
   buildRichTextDocumentFromTemplate,
   serializeRichTextDocumentToTemplate,
-} from './workflow-rich-text-utils'
+} from '../utils/workflow-rich-text-utils'
 
 defineOptions({ name: 'WorkflowRichTextEditor' })
 

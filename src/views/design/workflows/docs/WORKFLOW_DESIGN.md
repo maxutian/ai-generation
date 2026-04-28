@@ -144,7 +144,7 @@ interface WorkflowImageAsset {
 
 ### 3.2 前置列运行态快照
 
-`preflight-workbench.vue` 会持续向页面发出富运行态，而不是 count-only 状态：
+`preflight-workbench/index.vue` 会持续向页面发出富运行态，而不是 count-only 状态：
 
 ```ts
 interface PreflightModuleRuntimeSummary {

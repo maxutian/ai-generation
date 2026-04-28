@@ -185,34 +185,59 @@
 </template>
 
 <script setup>
-import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, onActivated, onDeactivated, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Picture } from '@element-plus/icons-vue'
 import { generateMultiple } from '@/api/imageStudio'
 import { generatePromptFromImage } from '@/api/promptGen'
 import { useAuthStore } from '@/store/auth'
 import { compressImage } from '@/utils/imageCompress'
-import PreflightModuleFieldCard from './preflight-workbench/preflight-module-field-card.vue'
-import PreflightModuleTabs from './preflight-workbench/preflight-module-tabs.vue'
-import PreflightResultSection from './preflight-workbench/preflight-result-section.vue'
-import QuickSkuConfig from './preflight-workbench/quick-sku-config.vue'
-import TileSplitConfig from './preflight-workbench/tile-split-config.vue'
+import PreflightModuleFieldCard from './preflight-module-field-card.vue'
+import PreflightModuleTabs from './preflight-module-tabs.vue'
+import PreflightResultSection from './preflight-result-section.vue'
+import QuickSkuConfig from './quick-sku-config.vue'
+import TileSplitConfig from './tile-split-config.vue'
+import { usePreflightModuleState } from '../../hooks/use-preflight-module-state'
 import {
-  buildMentionItemsFromBindings,
   buildMentionItemsFromFormFields,
   renderBindingTemplateAsPlainText,
-} from './workflow-rich-text-utils'
+} from '../../utils/workflow-rich-text-utils'
 import {
   buildWorkflowConfirmationMaterial,
   createLocalWorkflowImageAsset,
-  createOssWorkflowImageAsset,
   ensureWorkflowImageAssetOnOss,
   ensureWorkflowImageAssetsOnOss,
   getResolvedBindingValueCount,
-  normalizeWorkflowImageAssetList,
   renderWorkflowPromptTemplate,
   resolveBindingRuntimeValue,
-} from '../workflow-runtime-utils'
+} from '../../utils/workflow-runtime-utils'
+import {
+  buildGeneratedOutputImages,
+  buildPastedImageName,
+  buildQuickSkuPromptItems,
+  buildQuickSkuUnderstandToken,
+  buildRuntimeMentionItemsFromBindings,
+  buildTileSplitUnderstandToken,
+  createQuickSkuRow,
+  dedupeOssPaths,
+  getFieldMaxItems,
+  getInputFields,
+  getModuleResultBadge,
+  getQuickSkuCombinationLabel,
+  getQuickSkuGeneratableRows,
+  getTextOutputField,
+  getTileSplitGenerationMode,
+  getTileSplitRegenerateIndex,
+  hasQuickSkuGenerationInProgress,
+  isImageField,
+  isMultiImageField,
+  isQuickSkuRowGenerating,
+  normalizePreviewImageList,
+  normalizeQuickSkuRowValues,
+  normalizeTileSplitCount,
+  resolveOutputSelectionMode,
+  resolveQuickSkuOutputCount,
+} from '../../utils/preflight-workbench-utils'
 import {
   QUICK_SKU_BUILTIN_TEMPLATE_KEY,
   QUICK_SKU_TILE_FIELD_KEY,
@@ -228,7 +253,7 @@ import {
   normalizeTileSplitUnderstandText,
   parseQuickSkuColors,
   parseTileSplitItemCount,
-} from '../builtin-preflight-modules'
+} from '../../builtin-preflight-modules'
 
 defineOptions({ name: 'WorkflowPreflightWorkbench' })
 
@@ -254,7 +279,6 @@ const previewVisible = ref(false)
 const previewUrlList = ref([])
 const previewIndex = ref(0)
 const pasteUploadTarget = ref(null)
-const moduleStates = reactive({})
 const imageUploadStates = reactive({})
 const fieldUploadQueues = reactive({})
 const fieldUploadProcessing = reactive({})
@@ -269,6 +293,17 @@ const preflightModules = computed(() =>
     .slice()
     .sort((left, right) => left.order - right.order),
 )
+
+const {
+  moduleStates,
+  syncModuleStates,
+  getModuleState,
+} = usePreflightModuleState({
+  modules: () => preflightModules.value,
+  disposePreviewImage,
+  onModuleStateRemoved: cleanupUploadQueues,
+  syncOutputSelection,
+})
 
 const activeModule = computed(() =>
   preflightModules.value.find(module => module.id === activeModuleId.value) || preflightModules.value[0] || null,
@@ -375,7 +410,7 @@ const activeQuickSkuCanUnderstand = computed(() =>
 const preflightRuntimeState = computed(() =>
   preflightModules.value.reduce((acc, module) => {
     const state = moduleStates[module.id]
-    const outputImages = normalizeWorkflowImageAssetList(state?.outputImages)
+    const outputImages = normalizePreviewImageList(state?.outputImages)
     const selectedIdSet = new Set(state?.selectedOutputImageIds || [])
     const selectedOutputImages = outputImages.filter(image => selectedIdSet.has(image.id))
     const textOutput = module.output.valueType === 'text'
@@ -434,13 +469,6 @@ watch(
   { immediate: true },
 )
 
-onBeforeUnmount(() => {
-  Object.entries(moduleStates).forEach(([moduleId, state]) => {
-    cleanupModuleState(state)
-    cleanupUploadQueues(moduleId)
-  })
-})
-
 onMounted(() => {
   document.addEventListener('paste', handlePaste)
 })
@@ -461,77 +489,6 @@ function isPreflightModule(module) {
   return module.type === 'preflight'
 }
 
-function syncModuleStates(modules) {
-  const moduleIdSet = new Set(modules.map(module => module.id))
-
-  Object.entries(moduleStates).forEach(([moduleId, state]) => {
-    if (moduleIdSet.has(moduleId)) return
-    cleanupModuleState(state)
-    cleanupUploadQueues(moduleId)
-    delete moduleStates[moduleId]
-  })
-
-  modules.forEach(module => {
-    const nextValues = buildInitialModuleValues(module)
-    const currentState = moduleStates[module.id]
-
-    if (!currentState) {
-      moduleStates[module.id] = createModuleState(module, nextValues)
-      return
-    }
-
-    ensureModuleStateRuntimeDefaults(currentState, module)
-
-    const currentFieldKeySet = new Set(module.forms.map(field => field.bindKey))
-    Object.entries(currentState.values).forEach(([bindKey, value]) => {
-      if (currentFieldKeySet.has(bindKey)) return
-      cleanupStateValue(value)
-      delete currentState.values[bindKey]
-    })
-
-    Object.entries(nextValues).forEach(([bindKey, value]) => {
-      if (bindKey in currentState.values) return
-      currentState.values[bindKey] = value
-    })
-
-    if (module.output.valueType === 'text' && currentState.outputImages.length) {
-      currentState.outputImages.forEach(disposePreviewImage)
-      currentState.outputImages = []
-    }
-
-    syncOutputSelection(module, currentState)
-  })
-}
-
-function buildInitialModuleValues(module) {
-  return module.forms.reduce((acc, field) => {
-    acc[field.bindKey] = resolveFieldInitialValue(field)
-    return acc
-  }, {})
-}
-
-function resolveFieldInitialValue(field) {
-  if (field.defaultValue !== undefined) {
-    if (Array.isArray(field.defaultValue)) {
-      return [...field.defaultValue]
-    }
-
-    return field.defaultValue
-  }
-
-  if (isImageField(field)) return []
-  if (field.type === 'multi_select') return []
-  if (field.type === 'switch') return false
-  if (field.type === 'number_input') return undefined
-
-  return ''
-}
-
-function cleanupModuleState(state) {
-  Object.values(state.values).forEach(cleanupStateValue)
-  state.outputImages.forEach(disposePreviewImage)
-}
-
 function cleanupUploadQueues(moduleId) {
   const modulePrefix = `${moduleId}:`
 
@@ -549,15 +506,6 @@ function cleanupUploadQueues(moduleId) {
   }
   delete outputUploadQueues[moduleId]
   delete outputUploadProcessing[moduleId]
-}
-
-function cleanupStateValue(value) {
-  if (Array.isArray(value)) {
-    value.forEach(item => disposePreviewImage(item))
-    return
-  }
-
-  disposePreviewImage(value)
 }
 
 function markImageUploading(imageId) {
@@ -586,139 +534,6 @@ function revokePreviewImage(image) {
 
 function buildFieldUploadQueueKey(moduleId, field) {
   return `${moduleId}:${field.bindKey}`
-}
-
-function getModuleState(moduleId) {
-  if (!moduleStates[moduleId]) {
-    const module = preflightModules.value.find(item => item.id === moduleId)
-    moduleStates[moduleId] = createModuleState(module, {})
-  }
-
-  return moduleStates[moduleId]
-}
-
-function createModuleState(module, values = {}) {
-  const state = {
-    values,
-    outputImages: [],
-    selectedOutputImageIds: [],
-    generating: false,
-    successCount: 0,
-    generateTarget: 0,
-  }
-
-  ensureModuleStateRuntimeDefaults(state, module)
-  return state
-}
-
-function ensureModuleStateRuntimeDefaults(state, module) {
-  if (!state.tileSplitGenerationMode) {
-    state.tileSplitGenerationMode = 'batch'
-  }
-
-  if (!['batch', 'single'].includes(state.tileSplitGenerationMode)) {
-    state.tileSplitGenerationMode = 'batch'
-  }
-
-  if (typeof state.tileSplitRegenerateIndexInput !== 'string') {
-    state.tileSplitRegenerateIndexInput = ''
-  }
-
-  if (typeof state.tileSplitRegeneratePromptAppend !== 'string') {
-    state.tileSplitRegeneratePromptAppend = ''
-  }
-
-  if (typeof state.tileSplitDetectedCount !== 'number') {
-    state.tileSplitDetectedCount = 0
-  }
-
-  if (typeof state.tileSplitUnderstandText !== 'string') {
-    state.tileSplitUnderstandText = ''
-  }
-
-  if (typeof state.tileSplitUnderstandError !== 'string') {
-    state.tileSplitUnderstandError = ''
-  }
-
-  if (typeof state.tileSplitUnderstanding !== 'boolean') {
-    state.tileSplitUnderstanding = false
-  }
-
-  if (typeof state.tileSplitUnderstandToken !== 'string') {
-    state.tileSplitUnderstandToken = ''
-  }
-
-  if (!Array.isArray(state.quickSkuColors)) {
-    state.quickSkuColors = []
-  }
-
-  if (!Array.isArray(state.quickSkuRows)) {
-    state.quickSkuRows = []
-  }
-
-  if (typeof state.quickSkuUnderstandText !== 'string') {
-    state.quickSkuUnderstandText = ''
-  }
-
-  if (typeof state.quickSkuUnderstandError !== 'string') {
-    state.quickSkuUnderstandError = ''
-  }
-
-  if (typeof state.quickSkuUnderstanding !== 'boolean') {
-    state.quickSkuUnderstanding = false
-  }
-
-  if (typeof state.quickSkuUnderstandToken !== 'string') {
-    state.quickSkuUnderstandToken = ''
-  }
-
-  if (!Array.isArray(state.quickSkuGeneratingRowIds)) {
-    state.quickSkuGeneratingRowIds = []
-  }
-
-  if (typeof state.quickSkuBatchGenerating !== 'boolean') {
-    state.quickSkuBatchGenerating = false
-  }
-
-  if (typeof state.quickSkuRowSeed !== 'number') {
-    state.quickSkuRowSeed = 0
-  }
-
-  if (!isTileSplitBuiltinModule(module)) {
-    state.tileSplitGenerationMode = 'batch'
-    state.tileSplitRegenerateIndexInput = ''
-    state.tileSplitRegeneratePromptAppend = ''
-    state.tileSplitDetectedCount = 0
-    state.tileSplitUnderstandText = ''
-    state.tileSplitUnderstandError = ''
-    state.tileSplitUnderstanding = false
-    state.tileSplitUnderstandToken = ''
-  }
-
-  if (!isQuickSkuBuiltinModule(module)) {
-    state.quickSkuColors = []
-    state.quickSkuRows = []
-    state.quickSkuUnderstandText = ''
-    state.quickSkuUnderstandError = ''
-    state.quickSkuUnderstanding = false
-    state.quickSkuUnderstandToken = ''
-    state.quickSkuGeneratingRowIds = []
-    state.quickSkuBatchGenerating = false
-    state.quickSkuRowSeed = 0
-  }
-}
-
-function getInputFields(module) {
-  const outputField = getTextOutputField(module)
-  return module.forms.filter(field => field.id !== outputField?.id)
-}
-
-function getTextOutputField(module) {
-  if (module.output.valueType !== 'text') return null
-
-  return module.forms.find(field =>
-    field.type === 'textarea' && field.bindKey === 'output_text',
-  ) || null
 }
 
 function getModuleTextOutput(module) {
@@ -755,32 +570,6 @@ function buildModuleRuntimeMentionItems(module) {
     ...buildRuntimeMentionItemsFromBindings(module.bindings, props.modules, preflightRuntimeState.value),
     ...buildMentionItemsFromFormFields(getInputFields(module)),
   ]
-}
-
-function buildRuntimeMentionItemsFromBindings(bindings = [], modules = [], runtimeState = {}) {
-  const defaultMentionItems = buildMentionItemsFromBindings(bindings, modules)
-  const defaultMentionItemMap = new Map(defaultMentionItems.map(item => [item.id, item]))
-
-  return bindings.flatMap(binding => {
-    const defaultItem = defaultMentionItemMap.get(binding.key)
-    const resolved = resolveBindingRuntimeValue(binding, runtimeState, modules)
-
-    if (resolved.valueType === 'text' || resolved.imageAssets.length <= 1) {
-      return defaultItem ? [defaultItem] : []
-    }
-
-    const baseLabel = resolved.sourceModuleTitle || defaultItem?.label || binding.label || binding.key
-
-    const indexedMentionItems = resolved.imageAssets.map((_, index) => ({
-      ...(defaultItem || {}),
-      id: `${binding.key}:${index + 1}`,
-      label: `${baseLabel}${index + 1}`,
-      token: `{{binding.${binding.key}:${index + 1}}}`,
-      description: `引用${baseLabel}的第 ${index + 1} 张图片`,
-    }))
-
-    return defaultItem ? [defaultItem, ...indexedMentionItems] : indexedMentionItems
-  })
 }
 
 function getFieldImageList(moduleId, field) {
@@ -851,32 +640,6 @@ function getModuleConfirmationMaterials(module) {
   }, [])
 }
 
-function normalizePreviewImageList(value) {
-  return normalizeWorkflowImageAssetList(value)
-}
-
-function resolveFieldTypeLabel(field) {
-  if (field.type === 'image_upload' || field.type === 'image_list_upload') return '图片'
-  if (field.type === 'number_input') return '数字'
-  if (field.type === 'switch') return '开关'
-  if (field.type === 'select') return '单选'
-  if (field.type === 'multi_select') return '多选'
-  if (field.type === 'textarea') return '长文本'
-  return '文本'
-}
-
-function isImageField(field) {
-  return field.type === 'image_upload' || field.type === 'image_list_upload'
-}
-
-function isMultiImageField(field) {
-  return field.type === 'image_list_upload' || getFieldMaxItems(field) > 1
-}
-
-function getFieldMaxItems(field) {
-  return Math.max(1, Number(field.maxItems) || (field.type === 'image_list_upload' ? 9 : 1))
-}
-
 function canAppendFieldImages(moduleId, field) {
   return getFieldImageList(moduleId, field).length < getFieldMaxItems(field)
 }
@@ -914,12 +677,6 @@ function resolveOutputMaxItems(module) {
   return Math.max(1, Number(module.generate?.count) || 1)
 }
 
-function resolveOutputSelectionMode(module) {
-  if (module.output.selectionMode === 'none') return 'none'
-  if (isTileSplitBuiltinModule(module) || isQuickSkuBuiltinModule(module)) return 'multi'
-  return module.output.selectionMode
-}
-
 function resolveOutputSelectableCount(module) {
   if (resolveOutputSelectionMode(module) === 'none') return 0
 
@@ -954,16 +711,6 @@ function resetTileSplitUnderstandState(state) {
   state.tileSplitUnderstandError = ''
   state.tileSplitUnderstanding = false
   state.tileSplitUnderstandToken = ''
-}
-
-function buildTileSplitUnderstandToken(moduleId, imageId) {
-  return `${moduleId}:${imageId}:${Date.now()}`
-}
-
-function normalizeTileSplitCount(value) {
-  const numeric = Number(value)
-  if (!Number.isFinite(numeric) || numeric < 1) return 0
-  return Math.floor(numeric)
 }
 
 async function understandTileSplitImage(module, image) {
@@ -1040,33 +787,6 @@ function resetQuickSkuState(state) {
   state.quickSkuRowSeed = 0
 }
 
-function buildQuickSkuUnderstandToken(moduleId, imageId) {
-  return `${moduleId}:${imageId}:${Date.now()}`
-}
-
-function normalizeQuickSkuRowValues(values = [], columnCount = 0) {
-  return Array.from({ length: columnCount }, (_, index) => String(values[index] || '').trim())
-}
-
-function createQuickSkuRow(state, values = []) {
-  state.quickSkuRowSeed = (Number(state.quickSkuRowSeed) || 0) + 1
-  return {
-    id: `quick-sku-row-${Date.now()}-${state.quickSkuRowSeed}`,
-    values: normalizeQuickSkuRowValues(values, state.quickSkuColors.length),
-  }
-}
-
-function hasQuickSkuGenerationInProgress(state) {
-  return Boolean(
-    state?.quickSkuBatchGenerating
-    || state?.quickSkuGeneratingRowIds?.length,
-  )
-}
-
-function isQuickSkuRowGenerating(state, rowId) {
-  return Boolean(rowId && state?.quickSkuGeneratingRowIds?.includes(rowId))
-}
-
 function addQuickSkuGeneratingRow(state, rowId) {
   if (!rowId || isQuickSkuRowGenerating(state, rowId)) return
   state.quickSkuGeneratingRowIds = [...state.quickSkuGeneratingRowIds, rowId]
@@ -1076,27 +796,6 @@ function addQuickSkuGeneratingRow(state, rowId) {
 function removeQuickSkuGeneratingRow(state, rowId) {
   state.quickSkuGeneratingRowIds = state.quickSkuGeneratingRowIds.filter(id => id !== rowId)
   state.generating = hasQuickSkuGenerationInProgress(state)
-}
-
-function getQuickSkuGeneratableRows(state) {
-  if (!state) return []
-
-  return state.quickSkuRows
-    .slice(1)
-    .map((row, index) => ({
-      row,
-      rowIndex: index + 1,
-      promptItems: buildQuickSkuPromptItems(row),
-    }))
-    .filter(item => item.promptItems.length)
-}
-
-function resolveQuickSkuOutputCount(state) {
-  const addedRowCount = Array.isArray(state?.quickSkuRows)
-    ? Math.max(state.quickSkuRows.length - 1, 0)
-    : 0
-
-  return Math.max(1, addedRowCount)
 }
 
 function getQuickSkuInputAssets(module) {
@@ -1207,26 +906,6 @@ function handleQuickSkuUpdateCell(module, payload = {}) {
   })
 }
 
-function buildQuickSkuPromptItems(row) {
-  return normalizeQuickSkuRowValues(row?.values, row?.values?.length || 0)
-    .map((color, index) => ({ index: index + 1, color }))
-    .filter(item => item.color)
-}
-
-function getQuickSkuCombinationLabel(promptItems = []) {
-  return promptItems.map(item => `${item.index}:${item.color}`).join('、')
-}
-
-function getTileSplitGenerationMode(state) {
-  return state?.tileSplitGenerationMode === 'single' ? 'single' : 'batch'
-}
-
-function getTileSplitRegenerateIndex(state) {
-  const numeric = Number(state?.tileSplitRegenerateIndexInput)
-  if (!Number.isInteger(numeric) || numeric < 1) return 0
-  return numeric
-}
-
 function handleTileSplitRegenerateIndexInput(state, value) {
   if (!state) return
   const digitsOnly = String(value ?? '').replace(/\D+/g, '')
@@ -1303,36 +982,6 @@ function getTileSplitGenerateButtonText(module, state = getModuleState(module.id
   }
 
   return `拆分生成${resolveOutputMaxItems(module)}张图片`
-}
-
-function getModuleResultBadge(module, image, index) {
-  if (isTileSplitBuiltinModule(module)) {
-    const metadata = image?.metadata || {}
-    const regenerateIndex = Number(metadata.regenerateIndex)
-    const regenerateRound = Number(metadata.regenerateRound) || 1
-    const tileSplitIndex = Number(metadata.tileSplitIndex)
-
-    if (Number.isInteger(regenerateIndex) && regenerateIndex > 0) {
-      return regenerateRound > 1
-        ? `第 ${regenerateIndex} 个重生成 ${regenerateRound}`
-        : `第 ${regenerateIndex} 个重生成`
-    }
-
-    if (Number.isInteger(tileSplitIndex) && tileSplitIndex > 0) {
-      return `第 ${tileSplitIndex} 个`
-    }
-  }
-
-  if (isQuickSkuBuiltinModule(module)) {
-    const metadata = image?.metadata || {}
-    const rowIndex = Number(metadata.quickSkuRowIndex)
-
-    if (Number.isInteger(rowIndex) && rowIndex > 0) {
-      return `组合 ${rowIndex}`
-    }
-  }
-
-  return `方案 ${image.variantIndex ?? index + 1}`
 }
 
 function canAppendOutputImages(module) {
@@ -1471,11 +1120,6 @@ async function prepareUploadedImageFile(file, options = {}) {
   return new File([compressedFile], resolvedName, {
     type: compressedFile.type || file.type || 'image/jpeg',
   })
-}
-
-function buildPastedImageName(file, index) {
-  const ext = String(file?.type || '').split('/')[1] || 'png'
-  return `pasted-${Date.now()}-${index}.${ext}`
 }
 
 async function handlePaste(e) {
@@ -1888,41 +1532,6 @@ function handleAddModuleOutputsToConfirmation(module) {
   if (!materials.length) return
 
   emit('add-to-confirmation', materials)
-}
-
-function dedupeOssPaths(paths) {
-  return Array.from(new Set((Array.isArray(paths) ? paths : []).filter(Boolean)))
-}
-
-function buildGeneratedOutputImages(module, images = [], description, startVariantIndex, options = {}) {
-  const sourceKey = `workflow-preflight:${module.id}`
-
-  return images.reduce((acc, image, index) => {
-    const variantIndex = options.variantIndexStart == null
-      ? startVariantIndex + index + 1
-      : options.variantIndexStart + index
-    const normalized = createOssWorkflowImageAsset({
-      ...image,
-      id: image.id || `${sourceKey}-${Date.now()}-${variantIndex}`,
-      url: image.url,
-      ossPath: image.ossPath || null,
-      mimeType: image.mimeType || null,
-      description: description || image.description || '',
-      variantIndex,
-      sourceKey,
-      sourceTitle: module.title,
-      metadata: {
-        ...(image.metadata || {}),
-        ...(options.metadata || {}),
-      },
-    })
-
-    if (normalized) {
-      acc.push(normalized)
-    }
-
-    return acc
-  }, [])
 }
 
 async function handleGenerateModule(module) {

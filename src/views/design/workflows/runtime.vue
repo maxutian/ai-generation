@@ -128,19 +128,19 @@ import { getAiTemplate } from '@/api/aiTemplate'
 import { useAuthStore } from '@/store/auth'
 import FinalImageConfirmation from './components/final-image-confirmation.vue'
 import AutomationWorkbench from './components/automation-workbench.vue'
-import PreflightWorkbench from './components/preflight-workbench.vue'
+import PreflightWorkbench from './components/preflight-workbench/index.vue'
 import {
   buildWorkflowConfirmationMaterial,
   normalizeWorkflowConfirmationMaterial,
   normalizeWorkflowImageAssetList,
-} from './workflow-runtime-utils'
+} from './utils/workflow-runtime-utils'
 import {
   buildWorkflowTemplateTabTitle,
   buildEmptyWorkflowDefinition,
   normalizeAiTemplateRecord,
   normalizeTemplateId,
   normalizeWorkflowDefinition,
-} from './workflow-template-utils'
+} from './utils/workflow-template-utils'
 
 defineOptions({ name: 'WorkflowRuntimePage' })
 

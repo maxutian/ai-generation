@@ -24,13 +24,13 @@
 - `WorkflowImageAsset` 支持 `local-file | oss | demo`
 - `WorkflowPreflightRuntimeState` 升级为富运行态快照
 - 新增确认列素材结构 `WorkflowConfirmationMaterial`
-- 新增 `workflow-runtime-utils.ts` 负责依赖解析、prompt 渲染、懒上传和确认列素材转换
+- 新增 `utils/workflow-runtime-utils.js` 负责依赖解析、prompt 渲染、懒上传和确认列素材转换
 
 ### Milestone 2
 
 已完成前置列真实运行态输出：
 
-- `preflight-workbench.vue` 能发出 `outputCount`、`selectedOutputCount`、`textOutputCount`
+- `preflight-workbench/index.vue` 能发出 `outputCount`、`selectedOutputCount`、`textOutputCount`
 - 同时输出 `outputImages`、`selectedOutputImages`、`textOutput`
 - demo SVG 结果显式标记为 `demo`
 

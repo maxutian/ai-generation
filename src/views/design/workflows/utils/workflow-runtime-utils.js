@@ -3,7 +3,7 @@ import { uploadRefImageToOss } from '@/api/imageStudio'
 import {
   normalizeWorkflowTemplateLineBreaks,
   replaceWorkflowTemplateTokens,
-} from './components/workflow-rich-text-utils'
+} from './workflow-rich-text-utils'
 
 function buildRuntimeId(prefix) {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`

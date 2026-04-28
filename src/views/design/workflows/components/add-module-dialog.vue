@@ -376,7 +376,7 @@ import WorkflowRichTextEditor from './workflow-rich-text-editor.vue'
 import {
   buildMentionItemsFromBindings,
   buildMentionItemsFromFormFields,
-} from './workflow-rich-text-utils'
+} from '../utils/workflow-rich-text-utils'
 import {
   BUILTIN_PREFLIGHT_MODULE_TYPE_OPTIONS,
   createBuiltinPreflightDraftFields,
