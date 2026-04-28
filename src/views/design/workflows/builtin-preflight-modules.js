@@ -181,7 +181,7 @@ export function buildTileSplitPrompt(index, promptAppend = '') {
     : basePrompt
 }
 
-export function buildQuickSkuPrompt(items = [], baseColors = []) {
+export function buildQuickSkuPrompt(items = [], baseColors = [], promptAppend = '') {
   const normalizedItems = items
     .map(item => ({
       index: Math.max(1, Number(item?.index) || 1),
@@ -199,12 +199,17 @@ export function buildQuickSkuPrompt(items = [], baseColors = []) {
   const finalColorsText = normalizedItems.length
     ? normalizedItems.map(item => item.color).join('，')
     : '保持默认颜色顺序'
+  const appendText = String(promptAppend || '').trim()
 
-  return QUICK_SKU_PROMPT_TEMPLATE
+  const basePrompt = QUICK_SKU_PROMPT_TEMPLATE
     .split(QUICK_SKU_PROMPT_MAPPINGS_TOKEN)
     .join(mappingsText)
     .split(QUICK_SKU_PROMPT_FINAL_COLORS_TOKEN)
     .join(finalColorsText)
+
+  return appendText
+    ? `${basePrompt}\n追加要求：\n${appendText}`
+    : basePrompt
 }
 
 export function normalizeTileSplitUnderstandText(result) {

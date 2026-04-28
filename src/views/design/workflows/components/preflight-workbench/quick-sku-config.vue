@@ -42,6 +42,21 @@
       <p v-if="understandText && !understanding">识别结果：{{ understandText }}</p>
     </div>
 
+    <div class="workflow-quick-sku-extra">
+      <div class="workflow-quick-sku-extra-head">
+        <span>追加要求</span>
+      </div>
+      <el-input
+        :model-value="promptAppend"
+        :disabled="readonly || generating"
+        type="textarea"
+        :rows="3"
+        resize
+        placeholder="补充这次 SKU 组合额外强调的要求"
+        @update:model-value="value => emit('update:prompt-append', value)"
+      />
+    </div>
+
     <div
       v-if="colorColumns.length"
       class="workflow-quick-sku-table-wrap"
@@ -168,6 +183,10 @@ const props = defineProps({
     type: Array,
     default: () => [],
   },
+  promptAppend: {
+    type: String,
+    default: '',
+  },
   understanding: {
     type: Boolean,
     default: false,
@@ -210,6 +229,7 @@ const emit = defineEmits([
   'reunderstand',
   'add-row',
   'remove-row',
+  'update:prompt-append',
   'update-cell',
   'generate-row',
   'generate-all',
@@ -337,6 +357,32 @@ function hasRowValue(row) {
   color: var(--text-muted);
 }
 
+.workflow-quick-sku-extra {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.workflow-quick-sku-extra-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.workflow-quick-sku-extra-head span {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.workflow-quick-sku-extra-head p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+
 .workflow-quick-sku-table-wrap {
   width: 100%;
   overflow: hidden;
@@ -384,6 +430,12 @@ function hasRowValue(row) {
   .workflow-quick-sku-actions {
     width: 100%;
     justify-content: flex-start;
+  }
+
+  .workflow-quick-sku-extra-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
   }
 
   .workflow-quick-sku-batch,

@@ -284,7 +284,11 @@ export function useQuickSkuPreflight(options = {}) {
 
       const settledResults = await generateMultiple({
         model: resolveOption(options.model) || undefined,
-        prompt: buildQuickSkuPrompt(promptItems, state.quickSkuColors),
+        prompt: buildQuickSkuPrompt(
+          promptItems,
+          state.quickSkuColors,
+          state.quickSkuPromptAppend,
+        ),
         ossRefPaths: finalOssPaths,
         aspectRatio: module.generate?.aspectRatio || '1:1',
         resolution: module.generate?.resolution || '1K',
@@ -393,7 +397,11 @@ export function useQuickSkuPreflight(options = {}) {
         model: resolveOption(options.model) || undefined,
         prompt: ({ zeroBasedIndex }) => {
           const item = rowsToGenerate[zeroBasedIndex] || rowsToGenerate[0]
-          return buildQuickSkuPrompt(item?.promptItems || [], state.quickSkuColors)
+          return buildQuickSkuPrompt(
+            item?.promptItems || [],
+            state.quickSkuColors,
+            state.quickSkuPromptAppend,
+          )
         },
         ossRefPaths: finalOssPaths,
         aspectRatio: module.generate?.aspectRatio || '1:1',

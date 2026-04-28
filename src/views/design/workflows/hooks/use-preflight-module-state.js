@@ -195,6 +195,10 @@ function ensureModuleStateRuntimeDefaults(state, module) {
     state.quickSkuUnderstandToken = ''
   }
 
+  if (typeof state.quickSkuPromptAppend !== 'string') {
+    state.quickSkuPromptAppend = ''
+  }
+
   if (!Array.isArray(state.quickSkuGeneratingRowIds)) {
     state.quickSkuGeneratingRowIds = []
   }
@@ -226,6 +230,7 @@ function ensureModuleStateRuntimeDefaults(state, module) {
     state.quickSkuUnderstandError = ''
     state.quickSkuUnderstanding = false
     state.quickSkuUnderstandToken = ''
+    state.quickSkuPromptAppend = ''
     state.quickSkuGeneratingRowIds = []
     state.quickSkuBatchGenerating = false
     state.quickSkuRowSeed = 0
