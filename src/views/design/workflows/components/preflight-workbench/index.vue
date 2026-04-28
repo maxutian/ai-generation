@@ -86,10 +86,10 @@
           :readonly="props.readonly"
           :generating="activeModuleState.generating"
           @update:mode="value => activeModuleState.tileSplitGenerationMode = value"
-          @update:index-input="value => handleTileSplitRegenerateIndexInput(activeModuleState, value)"
-          @index-blur="handleTileSplitRegenerateIndexBlur(activeModuleState)"
+          @update:index-input="value => tileSplitPreflight.handleRegenerateIndexInput(activeModuleState, value)"
+          @index-blur="tileSplitPreflight.handleRegenerateIndexBlur(activeModuleState)"
           @update:prompt-append="value => activeModuleState.tileSplitRegeneratePromptAppend = value"
-          @reunderstand="handleTileSplitReunderstand(activeModule)"
+          @reunderstand="tileSplitPreflight.handleReunderstand(activeModule)"
         />
 
         <QuickSkuConfig
@@ -101,16 +101,16 @@
           :understand-error="activeModuleState.quickSkuUnderstandError"
           :can-understand="activeQuickSkuCanUnderstand"
           :readonly="props.readonly"
-          :generating="hasQuickSkuGenerationInProgress(activeModuleState)"
+          :generating="quickSkuPreflight.hasGenerationInProgress(activeModuleState)"
           :batch-generating="activeModuleState.quickSkuBatchGenerating"
           :generating-row-ids="activeModuleState.quickSkuGeneratingRowIds"
-          :batch-count="getQuickSkuGeneratableRows(activeModuleState).length"
-          @reunderstand="handleQuickSkuReunderstand(activeModule)"
-          @add-row="handleQuickSkuAddRow(activeModule)"
-          @remove-row="rowId => handleQuickSkuRemoveRow(activeModule, rowId)"
-          @update-cell="payload => handleQuickSkuUpdateCell(activeModule, payload)"
-          @generate-row="rowId => handleGenerateQuickSkuRow(activeModule, rowId)"
-          @generate-all="handleGenerateQuickSkuBatch(activeModule)"
+          :batch-count="quickSkuPreflight.getBatchCount(activeModule)"
+          @reunderstand="quickSkuPreflight.handleReunderstand(activeModule)"
+          @add-row="quickSkuPreflight.handleAddRow(activeModule)"
+          @remove-row="rowId => quickSkuPreflight.handleRemoveRow(activeModule, rowId)"
+          @update-cell="payload => quickSkuPreflight.handleUpdateCell(activeModule, payload)"
+          @generate-row="rowId => quickSkuPreflight.generateRow(activeModule, rowId)"
+          @generate-all="quickSkuPreflight.generateBatch(activeModule)"
         />
 
         <PreflightResultSection
@@ -189,7 +189,6 @@ import { computed, onActivated, onDeactivated, onMounted, onUnmounted, ref, watc
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Picture } from '@element-plus/icons-vue'
 import { generateMultiple } from '@/api/imageStudio'
-import { generatePromptFromImage } from '@/api/promptGen'
 import { useAuthStore } from '@/store/auth'
 import PreflightModuleFieldCard from './preflight-module-field-card.vue'
 import PreflightModuleTabs from './preflight-module-tabs.vue'
@@ -197,6 +196,8 @@ import PreflightResultSection from './preflight-result-section.vue'
 import QuickSkuConfig from './quick-sku-config.vue'
 import TileSplitConfig from './tile-split-config.vue'
 import { usePreflightModuleState } from '../../hooks/use-preflight-module-state'
+import { useQuickSkuPreflight } from '../../hooks/use-quick-sku-preflight'
+import { useTileSplitPreflight } from '../../hooks/use-tile-split-preflight'
 import { usePreflightUploadManager } from '../../hooks/use-preflight-upload-manager'
 import {
   buildMentionItemsFromFormFields,
@@ -211,44 +212,19 @@ import {
 } from '../../utils/workflow-runtime-utils'
 import {
   buildGeneratedOutputImages,
-  buildQuickSkuPromptItems,
-  buildQuickSkuUnderstandToken,
   buildRuntimeMentionItemsFromBindings,
-  buildTileSplitUnderstandToken,
-  createQuickSkuRow,
   dedupeOssPaths,
   getFieldMaxItems,
   getInputFields,
   getModuleResultBadge,
-  getQuickSkuCombinationLabel,
-  getQuickSkuGeneratableRows,
   getTextOutputField,
-  getTileSplitGenerationMode,
-  getTileSplitRegenerateIndex,
-  hasQuickSkuGenerationInProgress,
   isImageField,
-  isQuickSkuRowGenerating,
   normalizePreviewImageList,
-  normalizeQuickSkuRowValues,
-  normalizeTileSplitCount,
   resolveOutputSelectionMode,
-  resolveQuickSkuOutputCount,
 } from '../../utils/preflight-workbench-utils'
 import {
-  QUICK_SKU_BUILTIN_TEMPLATE_KEY,
-  QUICK_SKU_TILE_FIELD_KEY,
-  QUICK_SKU_UNDERSTAND_PRESET_ID,
-  TILE_SPLIT_TILE_FIELD_KEY,
-  TILE_SPLIT_REFERENCE_FIELD_KEY,
-  TILE_SPLIT_BUILTIN_TEMPLATE_KEY,
-  TILE_SPLIT_UNDERSTAND_PRESET_ID,
-  buildQuickSkuPrompt,
-  buildTileSplitPrompt,
   isQuickSkuBuiltinModule,
   isTileSplitBuiltinModule,
-  normalizeTileSplitUnderstandText,
-  parseQuickSkuColors,
-  parseTileSplitItemCount,
 } from '../../builtin-preflight-modules'
 
 defineOptions({ name: 'WorkflowPreflightWorkbench' })
@@ -294,6 +270,26 @@ const {
   modules: () => preflightModules.value,
   disposePreviewImage: image => uploadManager?.disposePreviewImage(image),
   onModuleStateRemoved: moduleId => uploadManager?.cleanupUploadQueues(moduleId),
+  syncOutputSelection,
+})
+
+const tileSplitPreflight = useTileSplitPreflight({
+  getModuleState,
+  getFieldImageList,
+  hasBlockingUploadsForModule,
+  model: () => props.model,
+  readonly: () => props.readonly,
+  refreshCredits: () => authStore.refreshCredits(),
+  syncOutputSelection,
+})
+
+const quickSkuPreflight = useQuickSkuPreflight({
+  getModuleState,
+  getFieldImageList,
+  hasBlockingUploadsForModule,
+  model: () => props.model,
+  readonly: () => props.readonly,
+  refreshCredits: () => authStore.refreshCredits(),
   syncOutputSelection,
 })
 
@@ -386,7 +382,7 @@ const activeGenerateButtonText = computed(() => {
     return `上传中 ${activeBlockingUploadCount.value} 张图片`
   }
   if (isTileSplitBuiltinModule(activeModule.value)) {
-    return getTileSplitGenerateButtonText(activeModule.value, activeModuleState.value)
+    return tileSplitPreflight.getGenerateButtonText(activeModule.value, activeModuleState.value)
   }
   return `生成${resolveOutputMaxItems(activeModule.value)}张图片`
 })
@@ -415,7 +411,7 @@ const activeTileSplitCanUnderstand = computed(() =>
   Boolean(
     activeModule.value
     && isTileSplitBuiltinModule(activeModule.value)
-    && getTileSplitInputAssets(activeModule.value).tileImage,
+    && tileSplitPreflight.canUnderstand(activeModule.value),
   ),
 )
 
@@ -423,7 +419,7 @@ const activeQuickSkuCanUnderstand = computed(() =>
   Boolean(
     activeModule.value
     && isQuickSkuBuiltinModule(activeModule.value)
-    && getQuickSkuInputAssets(activeModule.value).tileImage,
+    && quickSkuPreflight.canUnderstand(activeModule.value),
   ),
 )
 
@@ -619,15 +615,11 @@ function canAppendFieldImages(moduleId, field) {
 
 function resolveOutputMaxItems(module) {
   if (isTileSplitBuiltinModule(module)) {
-    const state = getModuleState(module.id)
-    const detectedCount = normalizeTileSplitCount(state?.tileSplitDetectedCount)
-    if (Number.isFinite(detectedCount) && detectedCount > 0) {
-      return detectedCount
-    }
+    return tileSplitPreflight.resolveOutputCount(module)
   }
 
   if (isQuickSkuBuiltinModule(module)) {
-    return resolveQuickSkuOutputCount(getModuleState(module.id))
+    return quickSkuPreflight.resolveOutputCount(module)
   }
 
   return Math.max(1, Number(module.generate?.count) || 1)
@@ -653,322 +645,30 @@ function resolveOutputSelectableCount(module) {
   return resolveOutputMaxItems(module)
 }
 
-function isTileSplitTileField(module, field) {
-  return isTileSplitBuiltinModule(module) && field?.bindKey === TILE_SPLIT_TILE_FIELD_KEY
-}
-
-function isQuickSkuTileField(module, field) {
-  return isQuickSkuBuiltinModule(module) && field?.bindKey === QUICK_SKU_TILE_FIELD_KEY
-}
-
 function handleFieldImageQueued({ module, field, state, previewImage }) {
-  if (!state) return
-
-  if (isTileSplitTileField(module, field)) {
-    resetTileSplitUnderstandState(state)
-    void understandTileSplitImage(module, previewImage)
-  }
-
-  if (isQuickSkuTileField(module, field)) {
-    resetQuickSkuState(state)
-  }
+  tileSplitPreflight.handleFieldImageQueued({ module, field, state, previewImage })
+  quickSkuPreflight.handleFieldImageQueued({ module, field, state, previewImage })
 }
 
 function handleFieldImageUploaded({ module, field, image }) {
-  if (isQuickSkuTileField(module, field)) {
-    void understandQuickSkuImage(module, image)
-  }
+  quickSkuPreflight.handleFieldImageUploaded({ module, field, image })
 }
 
 function handleFieldImageRemoved({ module, field, state }) {
-  if (!state) return
-
-  if (isTileSplitTileField(module, field)) {
-    resetTileSplitUnderstandState(state)
-  }
-
-  if (isQuickSkuTileField(module, field)) {
-    resetQuickSkuState(state)
-  }
-}
-
-function resetTileSplitUnderstandState(state) {
-  state.tileSplitDetectedCount = 0
-  state.tileSplitUnderstandText = ''
-  state.tileSplitUnderstandError = ''
-  state.tileSplitUnderstanding = false
-  state.tileSplitUnderstandToken = ''
-}
-
-async function understandTileSplitImage(module, image) {
-  const state = getModuleState(module.id)
-  if (!(image?.file instanceof File)) {
-    state.tileSplitDetectedCount = 0
-    state.tileSplitUnderstandText = ''
-    state.tileSplitUnderstandError = '平铺图缺少可识别的本地文件'
-    state.tileSplitUnderstanding = false
-    state.tileSplitUnderstandToken = ''
-    return
-  }
-
-  const token = buildTileSplitUnderstandToken(module.id, image.id)
-  state.tileSplitDetectedCount = 0
-  state.tileSplitUnderstandText = ''
-  state.tileSplitUnderstandError = ''
-  state.tileSplitUnderstanding = true
-  state.tileSplitUnderstandToken = token
-
-  try {
-    const result = await generatePromptFromImage({
-      file: image.file,
-      presetId: TILE_SPLIT_UNDERSTAND_PRESET_ID,
-    })
-
-    if (state.tileSplitUnderstandToken !== token) return
-
-    const understandText = normalizeTileSplitUnderstandText(result)
-    const detectedCount = parseTileSplitItemCount(understandText)
-
-    state.tileSplitUnderstandText = understandText
-    state.tileSplitDetectedCount = detectedCount
-    state.tileSplitUnderstandError = detectedCount ? '' : '未识别到商品数量'
-  } catch (error) {
-    if (state.tileSplitUnderstandToken !== token) return
-
-    state.tileSplitDetectedCount = 0
-    state.tileSplitUnderstandText = ''
-    state.tileSplitUnderstandError = error instanceof Error
-      ? error.message || '平铺图数量识别失败'
-      : '平铺图数量识别失败'
-  } finally {
-    if (state.tileSplitUnderstandToken === token) {
-      state.tileSplitUnderstanding = false
-    }
-  }
-}
-
-function handleTileSplitReunderstand(module) {
-  if (props.readonly || !module) return
-
-  const state = getModuleState(module.id)
-  if (state.generating || state.tileSplitUnderstanding) return
-
-  const { tileImage } = getTileSplitInputAssets(module)
-  if (!tileImage) {
-    ElMessage.warning('请先上传平铺图')
-    return
-  }
-
-  void understandTileSplitImage(module, tileImage)
-}
-
-function resetQuickSkuState(state) {
-  state.quickSkuColors = []
-  state.quickSkuRows = []
-  state.quickSkuUnderstandText = ''
-  state.quickSkuUnderstandError = ''
-  state.quickSkuUnderstanding = false
-  state.quickSkuUnderstandToken = ''
-  state.quickSkuGeneratingRowIds = []
-  state.quickSkuBatchGenerating = false
-  state.quickSkuRowSeed = 0
-}
-
-function addQuickSkuGeneratingRow(state, rowId) {
-  if (!rowId || isQuickSkuRowGenerating(state, rowId)) return
-  state.quickSkuGeneratingRowIds = [...state.quickSkuGeneratingRowIds, rowId]
-  state.generating = true
-}
-
-function removeQuickSkuGeneratingRow(state, rowId) {
-  state.quickSkuGeneratingRowIds = state.quickSkuGeneratingRowIds.filter(id => id !== rowId)
-  state.generating = hasQuickSkuGenerationInProgress(state)
-}
-
-function getQuickSkuInputAssets(module) {
-  const inputFields = getInputFields(module)
-  const tileField = inputFields.find(field => field.bindKey === QUICK_SKU_TILE_FIELD_KEY)
-  const tileImage = tileField ? getFieldImageList(module.id, tileField)[0] || null : null
-
-  return {
-    tileField,
-    tileImage,
-  }
-}
-
-async function understandQuickSkuImage(module, image) {
-  const state = getModuleState(module.id)
-  if (!(image?.file instanceof File)) {
-    resetQuickSkuState(state)
-    state.quickSkuUnderstandError = '平铺图缺少可识别的本地文件'
-    return
-  }
-
-  const token = buildQuickSkuUnderstandToken(module.id, image.id)
-  state.quickSkuColors = []
-  state.quickSkuRows = []
-  state.quickSkuUnderstandText = ''
-  state.quickSkuUnderstandError = ''
-  state.quickSkuUnderstanding = true
-  state.quickSkuUnderstandToken = token
-
-  try {
-    const result = await generatePromptFromImage({
-      file: image.file,
-      presetId: QUICK_SKU_UNDERSTAND_PRESET_ID,
-    })
-
-    if (state.quickSkuUnderstandToken !== token) return
-
-    const understandText = normalizeTileSplitUnderstandText(result)
-    const colors = parseQuickSkuColors(understandText)
-
-    state.quickSkuUnderstandText = understandText
-    state.quickSkuColors = colors
-    state.quickSkuRows = colors.length ? [createQuickSkuRow(state, colors)] : []
-    state.quickSkuUnderstandError = colors.length ? '' : '未识别到颜色'
-  } catch (error) {
-    if (state.quickSkuUnderstandToken !== token) return
-
-    state.quickSkuColors = []
-    state.quickSkuRows = []
-    state.quickSkuUnderstandText = ''
-    state.quickSkuUnderstandError = error instanceof Error
-      ? error.message || '平铺图颜色识别失败'
-      : '平铺图颜色识别失败'
-  } finally {
-    if (state.quickSkuUnderstandToken === token) {
-      state.quickSkuUnderstanding = false
-    }
-  }
-}
-
-function handleQuickSkuReunderstand(module) {
-  if (props.readonly || !module) return
-
-  const state = getModuleState(module.id)
-  if (hasQuickSkuGenerationInProgress(state) || state.quickSkuUnderstanding) return
-
-  const { tileImage } = getQuickSkuInputAssets(module)
-  if (!tileImage) {
-    ElMessage.warning('请先上传平铺图')
-    return
-  }
-
-  void understandQuickSkuImage(module, tileImage)
-}
-
-function handleQuickSkuAddRow(module) {
-  if (props.readonly || !module) return
-  const state = getModuleState(module.id)
-  if (!state.quickSkuColors.length || state.quickSkuBatchGenerating) return
-  state.quickSkuRows = [...state.quickSkuRows, createQuickSkuRow(state)]
-}
-
-function handleQuickSkuRemoveRow(module, rowId) {
-  if (props.readonly || !module) return
-  const state = getModuleState(module.id)
-  if (state.quickSkuBatchGenerating || isQuickSkuRowGenerating(state, rowId)) return
-  if (state.quickSkuRows[0]?.id === rowId) return
-  state.quickSkuRows = state.quickSkuRows.filter(row => row.id !== rowId)
-}
-
-function handleQuickSkuUpdateCell(module, payload = {}) {
-  if (props.readonly || !module) return
-  const state = getModuleState(module.id)
-  if (state.quickSkuBatchGenerating || isQuickSkuRowGenerating(state, payload.rowId)) return
-
-  const rowIndex = state.quickSkuRows.findIndex(row => row.id === payload.rowId)
-  if (rowIndex <= 0) return
-
-  const row = state.quickSkuRows[rowIndex]
-  const values = normalizeQuickSkuRowValues(row.values, state.quickSkuColors.length)
-  const columnIndex = Number(payload.columnIndex)
-  if (!Number.isInteger(columnIndex) || columnIndex < 0 || columnIndex >= values.length) return
-
-  values[columnIndex] = String(payload.value || '').trim()
-  state.quickSkuRows.splice(rowIndex, 1, {
-    ...row,
-    values,
-  })
-}
-
-function handleTileSplitRegenerateIndexInput(state, value) {
-  if (!state) return
-  const digitsOnly = String(value ?? '').replace(/\D+/g, '')
-  state.tileSplitRegenerateIndexInput = digitsOnly === '0' ? '' : digitsOnly
-}
-
-function handleTileSplitRegenerateIndexBlur(state) {
-  if (!state || getTileSplitRegenerateIndex(state)) return
-  state.tileSplitRegenerateIndexInput = ''
-}
-
-function getTileSplitInputAssets(module) {
-  const inputFields = getInputFields(module)
-  const tileField = inputFields.find(field => field.bindKey === TILE_SPLIT_TILE_FIELD_KEY)
-  const referenceField = inputFields.find(field => field.bindKey === TILE_SPLIT_REFERENCE_FIELD_KEY)
-  const tileImage = tileField ? getFieldImageList(module.id, tileField)[0] || null : null
-  const referenceImage = referenceField ? getFieldImageList(module.id, referenceField)[0] || null : null
-
-  return {
-    tileField,
-    referenceField,
-    tileImage,
-    referenceImage,
-  }
-}
-
-function getTileSplitMissingInputLabels(module) {
-  const { tileImage, referenceImage } = getTileSplitInputAssets(module)
-  const missing = []
-
-  if (!tileImage) missing.push('平铺图')
-  if (!referenceImage) missing.push('单个参考图')
-
-  return missing
-}
-
-function canGenerateTileSplitModule(module) {
-  const state = getModuleState(module.id)
-  const { tileImage, referenceImage } = getTileSplitInputAssets(module)
-
-  if (!tileImage || !referenceImage) return false
-  if (state.tileSplitUnderstanding) return false
-  if (getTileSplitGenerationMode(state) === 'single') {
-    return getTileSplitRegenerateIndex(state) > 0
-  }
-
-  return true
+  tileSplitPreflight.handleFieldImageRemoved({ module, field, state })
+  quickSkuPreflight.handleFieldImageRemoved({ module, field, state })
 }
 
 function canGenerateModule(module) {
   if (isTileSplitBuiltinModule(module)) {
-    return canGenerateTileSplitModule(module)
+    return tileSplitPreflight.canGenerate(module)
   }
 
   if (isQuickSkuBuiltinModule(module)) {
-    const state = getModuleState(module.id)
-    return Boolean(
-      getQuickSkuInputAssets(module).tileImage
-      && state.quickSkuRows.some(row => buildQuickSkuPromptItems(row).length),
-    )
+    return quickSkuPreflight.canGenerate(module)
   }
 
   return hasSatisfiedDependencies(module)
-}
-
-function getTileSplitGenerateButtonText(module, state = getModuleState(module.id)) {
-  if (state?.tileSplitUnderstanding) {
-    return '识别平铺图数量中'
-  }
-
-  if (getTileSplitGenerationMode(state) === 'single') {
-    const targetIndex = getTileSplitRegenerateIndex(state)
-    return targetIndex ? `重新生成第 ${targetIndex} 个` : '重新生成指定图片'
-  }
-
-  return `拆分生成${resolveOutputMaxItems(module)}张图片`
 }
 
 function canAppendOutputImages(module) {
@@ -1105,11 +805,7 @@ function getModuleRemainingLoadingCount(module) {
   if (!state.generating) return 0
 
   if (isQuickSkuBuiltinModule(module)) {
-    if (state.quickSkuBatchGenerating) {
-      return Math.max((state.generateTarget || getQuickSkuGeneratableRows(state).length) - state.successCount, 0)
-    }
-
-    return state.quickSkuGeneratingRowIds.length
+    return quickSkuPreflight.getRemainingLoadingCount(module)
   }
 
   return Math.max((state.generateTarget || resolveOutputMaxItems(module)) - state.successCount, 0)
@@ -1243,7 +939,7 @@ async function handleGenerateModule(module) {
   }
 
   if (isTileSplitBuiltinModule(module)) {
-    await handleGenerateTileSplitModule(module)
+    await tileSplitPreflight.generateModule(module)
     return
   }
 
@@ -1348,365 +1044,6 @@ async function handleGenerateModule(module) {
       authStore.refreshCredits()
     }
   }
-}
-
-async function handleGenerateQuickSkuRow(module, rowId) {
-  if (props.readonly || !module) return
-
-  const state = getModuleState(module.id)
-  if (state.quickSkuBatchGenerating || isQuickSkuRowGenerating(state, rowId)) return
-
-  if (hasBlockingUploadsForModule(module)) {
-    ElMessage.warning('图片上传中，请等待上传完成后再生成')
-    return
-  }
-
-  if (state.quickSkuUnderstanding) {
-    ElMessage.warning('平铺图颜色识别中，请稍后再生成')
-    return
-  }
-
-  const { tileImage } = getQuickSkuInputAssets(module)
-  if (!tileImage) {
-    ElMessage.warning('请先上传平铺图')
-    return
-  }
-
-  const rowIndex = state.quickSkuRows.findIndex(row => row.id === rowId)
-  if (rowIndex <= 0) return
-  const row = state.quickSkuRows[rowIndex]
-  if (!row) return
-
-  const promptItems = buildQuickSkuPromptItems(row)
-  if (!promptItems.length) {
-    ElMessage.warning('请至少选择一个颜色')
-    return
-  }
-
-  addQuickSkuGeneratingRow(state, rowId)
-  state.successCount = 0
-  state.generateTarget = 1
-  let requestedGeneration = false
-  let addedOutputCount = 0
-
-  try {
-    const { ossPaths } = await ensureWorkflowImageAssetsOnOss([tileImage])
-    const finalOssPaths = dedupeOssPaths(ossPaths)
-
-    if (!finalOssPaths.length) {
-      ElMessage.warning('平铺图需要先上传完成')
-      return
-    }
-
-    const previousOutputCount = state.outputImages.length
-    const combinationLabel = getQuickSkuCombinationLabel(promptItems)
-    requestedGeneration = true
-
-    const settledResults = await generateMultiple({
-      model: props.model || undefined,
-      prompt: buildQuickSkuPrompt(promptItems, state.quickSkuColors),
-      ossRefPaths: finalOssPaths,
-      aspectRatio: module.generate?.aspectRatio || '1:1',
-      resolution: module.generate?.resolution || '1K',
-      count: 1,
-      onOneFinished: ({ images, description }) => {
-        state.successCount += 1
-
-        const generatedImages = buildGeneratedOutputImages(
-          module,
-          Array.isArray(images) ? images : [],
-          description || '',
-          state.outputImages.length,
-          {
-            variantIndexStart: state.outputImages.length + 1,
-            metadata: {
-              builtinTemplateKey: QUICK_SKU_BUILTIN_TEMPLATE_KEY,
-              quickSkuRowId: rowId,
-              quickSkuRowIndex: rowIndex + 1,
-              quickSkuCombination: combinationLabel,
-            },
-          },
-        )
-
-        addedOutputCount += generatedImages.length
-        state.outputImages.push(...generatedImages)
-        syncOutputSelection(module, state)
-      },
-    })
-
-    const newOutputCount = addedOutputCount
-
-    if (!newOutputCount) {
-      ElMessage.error(
-        previousOutputCount
-          ? '本次未生成新的结果图，已保留之前的图片结果'
-          : '当前组合未返回可用结果图，请稍后重试',
-      )
-      return
-    }
-
-    const failedCount = settledResults.filter(item => item.status === 'rejected').length
-    if (failedCount > 0) {
-      ElMessage.warning(`已生成 ${newOutputCount} 张图片，其中 ${failedCount} 张失败`)
-      return
-    }
-
-    ElMessage.success('已生成 1 张 SKU 图')
-  } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : '图片生成失败，请稍后重试')
-  } finally {
-    removeQuickSkuGeneratingRow(state, rowId)
-    if (requestedGeneration) {
-      authStore.refreshCredits()
-    }
-  }
-}
-
-async function handleGenerateQuickSkuBatch(module) {
-  if (props.readonly || !module) return
-
-  const state = getModuleState(module.id)
-  if (hasQuickSkuGenerationInProgress(state)) return
-
-  if (hasBlockingUploadsForModule(module)) {
-    ElMessage.warning('图片上传中，请等待上传完成后再生成')
-    return
-  }
-
-  if (state.quickSkuUnderstanding) {
-    ElMessage.warning('平铺图颜色识别中，请稍后再生成')
-    return
-  }
-
-  const { tileImage } = getQuickSkuInputAssets(module)
-  if (!tileImage) {
-    ElMessage.warning('请先上传平铺图')
-    return
-  }
-
-  const rowsToGenerate = getQuickSkuGeneratableRows(state)
-  if (!rowsToGenerate.length) {
-    ElMessage.warning('请至少添加一个可生成的颜色组合')
-    return
-  }
-
-  state.quickSkuBatchGenerating = true
-  state.generating = true
-  state.successCount = 0
-  state.generateTarget = rowsToGenerate.length
-  let requestedGeneration = false
-  let addedOutputCount = 0
-
-  try {
-    const { ossPaths } = await ensureWorkflowImageAssetsOnOss([tileImage])
-    const finalOssPaths = dedupeOssPaths(ossPaths)
-
-    if (!finalOssPaths.length) {
-      ElMessage.warning('平铺图需要先上传完成')
-      return
-    }
-
-    const previousOutputCount = state.outputImages.length
-    requestedGeneration = true
-
-    const settledResults = await generateMultiple({
-      model: props.model || undefined,
-      prompt: ({ zeroBasedIndex }) => {
-        const item = rowsToGenerate[zeroBasedIndex] || rowsToGenerate[0]
-        return buildQuickSkuPrompt(item?.promptItems || [], state.quickSkuColors)
-      },
-      ossRefPaths: finalOssPaths,
-      aspectRatio: module.generate?.aspectRatio || '1:1',
-      resolution: module.generate?.resolution || '1K',
-      count: rowsToGenerate.length,
-      onOneFinished: ({ images, description }, _finishedCount, taskMeta) => {
-        state.successCount += 1
-
-        const zeroBasedIndex = Number(taskMeta?.zeroBasedIndex)
-        const item = Number.isInteger(zeroBasedIndex) && rowsToGenerate[zeroBasedIndex]
-          ? rowsToGenerate[zeroBasedIndex]
-          : rowsToGenerate[state.successCount - 1] || rowsToGenerate[0]
-        const taskIndex = Number(taskMeta?.index) || state.successCount
-        const generatedImages = buildGeneratedOutputImages(
-          module,
-          Array.isArray(images) ? images : [],
-          description || '',
-          state.outputImages.length,
-          {
-            variantIndexStart: previousOutputCount + taskIndex,
-            metadata: {
-              builtinTemplateKey: QUICK_SKU_BUILTIN_TEMPLATE_KEY,
-              quickSkuRowId: item?.row?.id || '',
-              quickSkuRowIndex: (item?.rowIndex || 0) + 1,
-              quickSkuCombination: getQuickSkuCombinationLabel(item?.promptItems || []),
-            },
-          },
-        )
-
-        addedOutputCount += generatedImages.length
-        state.outputImages.push(...generatedImages)
-        state.outputImages.sort((left, right) => (left.variantIndex || 0) - (right.variantIndex || 0))
-        syncOutputSelection(module, state)
-      },
-    })
-
-    const newOutputCount = addedOutputCount
-
-    if (!newOutputCount) {
-      ElMessage.error(
-        previousOutputCount
-          ? '本次未生成新的结果图，已保留之前的图片结果'
-          : '当前组合未返回可用结果图，请稍后重试',
-      )
-      return
-    }
-
-    const failedCount = settledResults.filter(item => item.status === 'rejected').length
-    if (failedCount > 0) {
-      ElMessage.warning(`本次新增 ${newOutputCount} 张 SKU 图，其中 ${failedCount} 个组合失败`)
-      return
-    }
-
-    ElMessage.success(`已生成 ${newOutputCount} 张 SKU 图`)
-  } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : '图片生成失败，请稍后重试')
-  } finally {
-    state.quickSkuBatchGenerating = false
-    state.generating = hasQuickSkuGenerationInProgress(state)
-    if (requestedGeneration) {
-      authStore.refreshCredits()
-    }
-  }
-}
-
-async function handleGenerateTileSplitModule(module) {
-  const state = getModuleState(module.id)
-  if (state.generating) return
-
-  const missingLabels = getTileSplitMissingInputLabels(module)
-  if (missingLabels.length) {
-    ElMessage.warning(`请先上传${missingLabels.join('、')}`)
-    return
-  }
-
-  if (state.tileSplitUnderstanding) {
-    ElMessage.warning('平铺图数量识别中，请稍后再生成')
-    return
-  }
-
-  const generationMode = getTileSplitGenerationMode(state)
-  const targetIndex = getTileSplitRegenerateIndex(state)
-  if (generationMode === 'single' && !targetIndex) {
-    ElMessage.warning('请输入要重新生成的序号')
-    return
-  }
-
-  const { tileImage, referenceImage } = getTileSplitInputAssets(module)
-  const countToGenerate = generationMode === 'single'
-    ? 1
-    : resolveOutputMaxItems(module)
-
-  state.generating = true
-  state.successCount = 0
-  state.generateTarget = countToGenerate
-  let requestedGeneration = false
-
-  try {
-    const { ossPaths } = await ensureWorkflowImageAssetsOnOss([tileImage, referenceImage])
-    const finalOssPaths = dedupeOssPaths(ossPaths)
-
-    if (finalOssPaths.length < 2) {
-      ElMessage.warning('平铺图和单个参考图需要先上传完成')
-      return
-    }
-
-    const previousOutputCount = state.outputImages.length
-    requestedGeneration = true
-
-    const settledResults = await generateMultiple({
-      model: props.model || undefined,
-      prompt: generationMode === 'single'
-        ? buildTileSplitPrompt(targetIndex, state.tileSplitRegeneratePromptAppend)
-        : ({ index }) => buildTileSplitPrompt(index),
-      ossRefPaths: finalOssPaths,
-      aspectRatio: module.generate?.aspectRatio || '1:1',
-      resolution: module.generate?.resolution || '1K',
-      count: countToGenerate,
-      onOneFinished: ({ images, description }, _finishedCount, taskMeta) => {
-        state.successCount += 1
-
-        const taskIndex = generationMode === 'single'
-          ? targetIndex
-          : Number(taskMeta?.index) || state.successCount
-        const regenerateRound = generationMode === 'single'
-          ? getNextTileSplitRegenerateRound(module, targetIndex)
-          : null
-        const variantIndexStart = generationMode === 'single'
-          ? state.outputImages.length + 1
-          : previousOutputCount + taskIndex
-        const generatedImages = buildGeneratedOutputImages(
-          module,
-          Array.isArray(images) ? images : [],
-          description || '',
-          state.outputImages.length,
-          {
-            variantIndexStart,
-            metadata: {
-              builtinTemplateKey: TILE_SPLIT_BUILTIN_TEMPLATE_KEY,
-              tileSplitIndex: taskIndex,
-              regenerateIndex: generationMode === 'single' ? targetIndex : null,
-              regenerateRound,
-            },
-          },
-        )
-
-        state.outputImages.push(...generatedImages)
-        state.outputImages.sort((left, right) => (left.variantIndex || 0) - (right.variantIndex || 0))
-        syncOutputSelection(module, state)
-      },
-    })
-
-    const newOutputCount = Math.max(state.outputImages.length - previousOutputCount, 0)
-
-    if (!newOutputCount) {
-      ElMessage.error(
-        previousOutputCount
-          ? '本次未生成新的结果图，已保留之前的图片结果'
-          : '当前模块未返回可用结果图，请稍后重试',
-      )
-      return
-    }
-
-    const failedCount = settledResults.filter(item => item.status === 'rejected').length
-    if (failedCount > 0) {
-      ElMessage.warning(
-        previousOutputCount
-          ? `本次新增 ${newOutputCount} 张图片，其中 ${failedCount} 张失败，当前共 ${state.outputImages.length} 张`
-          : `已生成 ${newOutputCount} 张图片，其中 ${failedCount} 张失败`,
-      )
-      return
-    }
-
-    ElMessage.success(
-      previousOutputCount
-        ? `本次新增 ${newOutputCount} 张图片，当前共 ${state.outputImages.length} 张`
-        : `已生成 ${newOutputCount} 张图片`,
-    )
-  } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : '图片生成失败，请稍后重试')
-  } finally {
-    state.generating = false
-    if (requestedGeneration) {
-      authStore.refreshCredits()
-    }
-  }
-}
-
-function getNextTileSplitRegenerateRound(module, targetIndex) {
-  const normalizedTargetIndex = Number(targetIndex)
-  return getModuleOutputImages(module)
-    .filter(image => Number(image?.metadata?.regenerateIndex) === normalizedTargetIndex)
-    .length + 1
 }
 
 function openImagePreview(list, targetId) {
