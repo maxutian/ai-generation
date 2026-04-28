@@ -101,16 +101,16 @@
           :understand-error="activeModuleState.quickSkuUnderstandError"
           :can-understand="activeQuickSkuCanUnderstand"
           :readonly="props.readonly"
-          :generating="quickSkuPreflight.hasGenerationInProgress(activeModuleState)"
+          :generating="hasQuickSkuGenerationInProgress(activeModuleState)"
           :batch-generating="activeModuleState.quickSkuBatchGenerating"
           :generating-row-ids="activeModuleState.quickSkuGeneratingRowIds"
-          :batch-count="quickSkuPreflight.getBatchCount(activeModule)"
+          :batch-count="getQuickSkuBatchCount(activeModule)"
           @reunderstand="quickSkuPreflight.handleReunderstand(activeModule)"
           @add-row="quickSkuPreflight.handleAddRow(activeModule)"
           @remove-row="rowId => quickSkuPreflight.handleRemoveRow(activeModule, rowId)"
           @update-cell="payload => quickSkuPreflight.handleUpdateCell(activeModule, payload)"
-          @generate-row="rowId => quickSkuPreflight.generateRow(activeModule, rowId)"
-          @generate-all="quickSkuPreflight.generateBatch(activeModule)"
+          @generate-row="rowId => generateQuickSkuRow(activeModule, rowId)"
+          @generate-all="generateQuickSkuBatch(activeModule)"
         />
 
         <PreflightResultSection
@@ -127,7 +127,7 @@
           :is-image-uploading="isWorkflowImageUploading"
           :is-selected="imageId => isOutputImageSelected(activeModule, imageId)"
           :get-selection-action-text="imageId => getOutputSelectionActionText(activeModule, imageId)"
-          :get-badge="(image, index) => getModuleResultBadge(activeModule, image, index)"
+          :get-badge="(image, index) => getResultBadge(activeModule, image, index)"
           @open-preview="imageId => openImagePreview(getModuleOutputImages(activeModule), imageId)"
           @toggle-selection="imageId => toggleOutputImageSelection(activeModule, imageId)"
           @remove-output="imageId => removeOutputImage(activeModule, imageId)"
@@ -143,7 +143,7 @@
             class="workflow-module-generate-btn"
             :loading="Boolean(activeModuleState?.generating) || Boolean(activeBlockingUploadCount)"
             :disabled="isActiveGenerateDisabled"
-            @click="handleGenerateModule(activeModule)"
+            @click="generateModule(activeModule)"
           >
             {{ activeGenerateButtonText }}
           </el-button>
@@ -188,13 +188,13 @@
 import { computed, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Picture } from '@element-plus/icons-vue'
-import { generateMultiple } from '@/api/imageStudio'
 import { useAuthStore } from '@/store/auth'
 import PreflightModuleFieldCard from './preflight-module-field-card.vue'
 import PreflightModuleTabs from './preflight-module-tabs.vue'
 import PreflightResultSection from './preflight-result-section.vue'
 import QuickSkuConfig from './quick-sku-config.vue'
 import TileSplitConfig from './tile-split-config.vue'
+import { usePreflightGeneration } from '../../hooks/use-preflight-generation'
 import { usePreflightModuleState } from '../../hooks/use-preflight-module-state'
 import { useQuickSkuPreflight } from '../../hooks/use-quick-sku-preflight'
 import { useTileSplitPreflight } from '../../hooks/use-tile-split-preflight'
@@ -205,18 +205,13 @@ import {
 } from '../../utils/workflow-rich-text-utils'
 import {
   buildWorkflowConfirmationMaterial,
-  ensureWorkflowImageAssetsOnOss,
   getResolvedBindingValueCount,
-  renderWorkflowPromptTemplate,
   resolveBindingRuntimeValue,
 } from '../../utils/workflow-runtime-utils'
 import {
-  buildGeneratedOutputImages,
   buildRuntimeMentionItemsFromBindings,
-  dedupeOssPaths,
   getFieldMaxItems,
   getInputFields,
-  getModuleResultBadge,
   getTextOutputField,
   isImageField,
   normalizePreviewImageList,
@@ -292,6 +287,34 @@ const quickSkuPreflight = useQuickSkuPreflight({
   refreshCredits: () => authStore.refreshCredits(),
   syncOutputSelection,
 })
+
+const generation = usePreflightGeneration({
+  getModuleState,
+  getUnsatisfiedDependencyLabels,
+  hasBlockingUploadsForModule,
+  hasSatisfiedDependencies,
+  model: () => props.model,
+  modules: () => props.modules,
+  preflightRuntimeState: () => preflightRuntimeState.value,
+  readonly: () => props.readonly,
+  refreshCredits: () => authStore.refreshCredits(),
+  syncOutputSelection,
+  quickSkuPreflight,
+  tileSplitPreflight,
+})
+
+const {
+  generateModule,
+  generateQuickSkuBatch,
+  generateQuickSkuRow,
+  getGenerateButtonText,
+  getModuleRemainingLoadingCount,
+  getQuickSkuBatchCount,
+  getResultBadge,
+  hasQuickSkuGenerationInProgress,
+  isGenerateDisabled,
+  resolveOutputMaxItems,
+} = generation
 
 uploadManager = usePreflightUploadManager({
   modules: () => preflightModules.value,
@@ -374,17 +397,9 @@ const activeBlockingUploadCount = computed(() =>
 )
 
 const activeGenerateButtonText = computed(() => {
-  if (!activeModule.value) return ''
-  if (activeModuleState.value?.generating) {
-    return `生成中 ${activeModuleState.value.successCount} / ${activeModuleState.value.generateTarget || resolveOutputMaxItems(activeModule.value)}`
-  }
-  if (activeBlockingUploadCount.value) {
-    return `上传中 ${activeBlockingUploadCount.value} 张图片`
-  }
-  if (isTileSplitBuiltinModule(activeModule.value)) {
-    return tileSplitPreflight.getGenerateButtonText(activeModule.value, activeModuleState.value)
-  }
-  return `生成${resolveOutputMaxItems(activeModule.value)}张图片`
+  return activeModule.value
+    ? getGenerateButtonText(activeModule.value, { blockingUploadCount: activeBlockingUploadCount.value })
+    : ''
 })
 
 const activeResultSectionTitle = computed(() => {
@@ -449,15 +464,13 @@ const preflightRuntimeState = computed(() =>
   }, {}),
 )
 
-const canActiveModuleGenerate = computed(() =>
-  activeModule.value ? canGenerateModule(activeModule.value) : false,
-)
-
 const isActiveGenerateDisabled = computed(() =>
-  props.readonly
-  || !canActiveModuleGenerate.value
-  || Boolean(activeModuleState.value?.generating)
-  || Boolean(activeBlockingUploadCount.value),
+  activeModule.value
+    ? isGenerateDisabled(activeModule.value, {
+        readonly: props.readonly,
+        blockingUploadCount: activeBlockingUploadCount.value,
+      })
+    : true,
 )
 
 watch(
@@ -613,18 +626,6 @@ function canAppendFieldImages(moduleId, field) {
   return getFieldImageList(moduleId, field).length < getFieldMaxItems(field)
 }
 
-function resolveOutputMaxItems(module) {
-  if (isTileSplitBuiltinModule(module)) {
-    return tileSplitPreflight.resolveOutputCount(module)
-  }
-
-  if (isQuickSkuBuiltinModule(module)) {
-    return quickSkuPreflight.resolveOutputCount(module)
-  }
-
-  return Math.max(1, Number(module.generate?.count) || 1)
-}
-
 function resolveOutputSelectableCount(module) {
   if (resolveOutputSelectionMode(module) === 'none') return 0
 
@@ -657,18 +658,6 @@ function handleFieldImageUploaded({ module, field, image }) {
 function handleFieldImageRemoved({ module, field, state }) {
   tileSplitPreflight.handleFieldImageRemoved({ module, field, state })
   quickSkuPreflight.handleFieldImageRemoved({ module, field, state })
-}
-
-function canGenerateModule(module) {
-  if (isTileSplitBuiltinModule(module)) {
-    return tileSplitPreflight.canGenerate(module)
-  }
-
-  if (isQuickSkuBuiltinModule(module)) {
-    return quickSkuPreflight.canGenerate(module)
-  }
-
-  return hasSatisfiedDependencies(module)
 }
 
 function canAppendOutputImages(module) {
@@ -800,17 +789,6 @@ async function handlePaste(e) {
   }
 }
 
-function getModuleRemainingLoadingCount(module) {
-  const state = getModuleState(module.id)
-  if (!state.generating) return 0
-
-  if (isQuickSkuBuiltinModule(module)) {
-    return quickSkuPreflight.getRemainingLoadingCount(module)
-  }
-
-  return Math.max((state.generateTarget || resolveOutputMaxItems(module)) - state.successCount, 0)
-}
-
 function syncOutputSelection(module, state = getModuleState(module.id), options = {}) {
   const autoSelectFirst = Boolean(options.autoSelectFirst)
   const availableIds = new Set(state.outputImages.map(image => image.id))
@@ -929,121 +907,6 @@ function handleAddModuleOutputsToConfirmation(module) {
   if (!materials.length) return
 
   emit('add-to-confirmation', materials)
-}
-
-async function handleGenerateModule(module) {
-  if (props.readonly || module.output.supportsGeneration === false) return
-  if (hasBlockingUploadsForModule(module)) {
-    ElMessage.warning('图片上传中，请等待上传完成后再生成')
-    return
-  }
-
-  if (isTileSplitBuiltinModule(module)) {
-    await tileSplitPreflight.generateModule(module)
-    return
-  }
-
-  if (isQuickSkuBuiltinModule(module)) {
-    return
-  }
-
-  if (!hasSatisfiedDependencies(module)) {
-    const blockedLabels = getUnsatisfiedDependencyLabels(module)
-    ElMessage.warning(
-      blockedLabels.length
-        ? `请先补齐依赖项：${blockedLabels.join('、')}`
-        : '请先补齐当前模块依赖项',
-    )
-    return
-  }
-
-  const state = getModuleState(module.id)
-  if (state.generating) return
-
-  state.generating = true
-  state.successCount = 0
-  state.generateTarget = resolveOutputMaxItems(module)
-  let requestedGeneration = false
-
-  try {
-    const renderedPrompt = renderWorkflowPromptTemplate({
-      template: module.prompt?.template || '',
-      bindings: module.bindings,
-      modules: props.modules,
-      preflightRuntimeState: preflightRuntimeState.value,
-      fields: getInputFields(module),
-      fieldValues: state.values,
-    })
-
-    const referenceAssets = renderedPrompt.imageReferences.flatMap(reference => reference.assets)
-    const { ossPaths } = await ensureWorkflowImageAssetsOnOss(referenceAssets)
-    const prompt = renderedPrompt.prompt.trim()
-    const finalOssPaths = dedupeOssPaths(ossPaths)
-
-    if (!prompt && !finalOssPaths.length) {
-      ElMessage.warning('当前 Prompt 与参考图都为空，无法生成。')
-      return
-    }
-
-    const previousOutputCount = state.outputImages.length
-    requestedGeneration = true
-
-    const settledResults = await generateMultiple({
-      model: props.model || undefined,
-      prompt,
-      ossRefPaths: finalOssPaths,
-      aspectRatio: module.generate?.aspectRatio || '1:1',
-      resolution: module.generate?.resolution || '1K',
-      count: state.generateTarget,
-      onOneFinished: ({ images, description }) => {
-        state.successCount += 1
-
-        const generatedImages = buildGeneratedOutputImages(
-          module,
-          Array.isArray(images) ? images : [],
-          description || '',
-          state.outputImages.length,
-        )
-
-        state.outputImages.push(...generatedImages)
-        syncOutputSelection(module, state)
-      },
-    })
-
-    const newOutputCount = Math.max(state.outputImages.length - previousOutputCount, 0)
-
-    if (!newOutputCount) {
-      ElMessage.error(
-        previousOutputCount
-          ? '本次未生成新的结果图，已保留之前的图片结果'
-          : '当前模块未返回可用结果图，请稍后重试',
-      )
-      return
-    }
-
-    const failedCount = settledResults.filter(item => item.status === 'rejected').length
-    if (failedCount > 0) {
-      ElMessage.warning(
-        previousOutputCount
-          ? `本次新增 ${newOutputCount} 张图片，其中 ${failedCount} 张失败，当前共 ${state.outputImages.length} 张`
-          : `已生成 ${newOutputCount} 张图片，其中 ${failedCount} 张失败`,
-      )
-      return
-    }
-
-    ElMessage.success(
-      previousOutputCount
-        ? `本次新增 ${newOutputCount} 张图片，当前共 ${state.outputImages.length} 张`
-        : `已生成 ${newOutputCount} 张图片`,
-    )
-  } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : '图片生成失败，请稍后重试')
-  } finally {
-    state.generating = false
-    if (requestedGeneration) {
-      authStore.refreshCredits()
-    }
-  }
 }
 
 function openImagePreview(list, targetId) {
