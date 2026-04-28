@@ -368,6 +368,7 @@
 <script setup>
 import { computed, reactive, watch } from 'vue'
 import { ElMessage } from 'element-plus'
+import { useAuthStore } from '@/store/auth'
 import {
   CirclePlus,
   Delete,
@@ -380,6 +381,7 @@ import {
 import {
   BUILTIN_PREFLIGHT_SELECTABLE_COUNT_DEFAULT,
   BUILTIN_PREFLIGHT_MODULE_TYPE_OPTIONS,
+  canUseBuiltinPreflightModules,
   createBuiltinPreflightDraftFields,
   createBuiltinPreflightFormDefinitions,
   getBuiltinPreflightModuleTypeFromModule,
@@ -411,13 +413,13 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['update:modelValue', 'submit'])
+const authStore = useAuthStore()
 
 const aspectRatioOptions = ['1:1', '3:4', '4:3', '9:16', '16:9']
 const resolutionOptions = ['1K', '2K', '4K']
-const preflightModuleTypeOptions = [
+const preflightBaseModuleTypeOptions = [
   { label: '图片', value: 'image' },
   { label: '文字', value: 'text' },
-  ...BUILTIN_PREFLIGHT_MODULE_TYPE_OPTIONS,
 ]
 const DEFAULT_AUTOMATION_CONTINUE_GENERATE = true
 const DEFAULT_AUTOMATION_RESET_ON_REGENERATE = false
@@ -446,6 +448,33 @@ const editingPreflightModule = computed(() =>
 const editingAutomationModule = computed(() =>
   props.editingModule && isAutomationModule(props.editingModule) ? props.editingModule : null,
 )
+const canSelectBuiltinPreflightModules = computed(() =>
+  canUseBuiltinPreflightModules(authStore.userInfo?.id),
+)
+const editingBuiltinPreflightType = computed(() =>
+  editingPreflightModule.value
+    ? getBuiltinPreflightModuleTypeFromModule(editingPreflightModule.value)
+    : '',
+)
+const preflightBuiltinModuleTypeOptions = computed(() => {
+  if (canSelectBuiltinPreflightModules.value) {
+    return BUILTIN_PREFLIGHT_MODULE_TYPE_OPTIONS
+  }
+
+  if (!editingBuiltinPreflightType.value) {
+    return []
+  }
+
+  const currentOption = BUILTIN_PREFLIGHT_MODULE_TYPE_OPTIONS.find(
+    option => option.value === editingBuiltinPreflightType.value,
+  )
+
+  return currentOption ? [currentOption] : []
+})
+const preflightModuleTypeOptions = computed(() => [
+  ...preflightBaseModuleTypeOptions,
+  ...preflightBuiltinModuleTypeOptions.value,
+])
 const isEditing = computed(() => Boolean(editingPreflightModule.value || editingAutomationModule.value))
 const dialogTitle = computed(() =>
   props.moduleType === 'preflight'
@@ -527,6 +556,12 @@ function isPreflightModule(module) {
 
 function isAutomationModule(module) {
   return module.type === 'automation'
+}
+
+function canUseBuiltinPreflightType(value) {
+  if (!isBuiltinPreflightModuleType(value)) return true
+  if (canSelectBuiltinPreflightModules.value) return true
+  return editingBuiltinPreflightType.value === value
 }
 
 function handleConfirm() {
@@ -899,6 +934,10 @@ function buildAutomationBindings() {
 function validatePreflightForm() {
   if (!preflightForm.title.trim()) {
     return '请输入模块名称'
+  }
+
+  if (!canUseBuiltinPreflightType(preflightForm.outputType)) {
+    return '当前账号暂无权限使用该内置模块'
   }
 
   if (isPreflightImageMode.value) {

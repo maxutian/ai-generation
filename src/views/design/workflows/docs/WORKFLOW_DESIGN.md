@@ -67,6 +67,8 @@ interface PreflightModuleDefinition extends WorkflowModuleBase {
 
 当前内置模板包括 `tile-split`（平铺图拆分）和 `quick-sku`（快速SKU图）。
 
+这两个内置模板当前仅对测试账号开放。编辑器里只有 `userId = 1` 的用户可以新建选择；非测试账号若编辑到历史上已经存在的内置模块，前端会保留当前类型用于兼容，但不允许再切换到其它内置模板。
+
 `tile-split`：
 
 - `forms` 固定包含 `tile_image`（平铺图）和 `reference_image`（单个参考图）两个 `image_upload` 字段

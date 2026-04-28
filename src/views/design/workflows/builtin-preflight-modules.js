@@ -8,6 +8,7 @@ export const TILE_SPLIT_REFERENCE_FIELD_KEY = 'reference_image'
 export const QUICK_SKU_BUILTIN_TEMPLATE_KEY = 'quick-sku'
 export const QUICK_SKU_MODULE_TYPE_VALUE = QUICK_SKU_BUILTIN_TEMPLATE_KEY
 export const BUILTIN_PREFLIGHT_SELECTABLE_COUNT_DEFAULT = 99
+export const BUILTIN_PREFLIGHT_TEST_USER_IDS = [1]
 export const QUICK_SKU_PROMPT_MAPPINGS_TOKEN = '{{mappings}}'
 export const QUICK_SKU_PROMPT_FINAL_COLORS_TOKEN = '{{finalColors}}'
 export const QUICK_SKU_PROMPT_STRATEGY = 'sku-combination'
@@ -74,6 +75,10 @@ export function isQuickSkuBuiltinModule(module) {
 
 export function isBuiltinPreflightModuleType(value) {
   return BUILTIN_PREFLIGHT_MODULE_TYPE_VALUES.has(value)
+}
+
+export function canUseBuiltinPreflightModules(userId) {
+  return BUILTIN_PREFLIGHT_TEST_USER_IDS.includes(Number(userId))
 }
 
 export function getBuiltinPreflightModuleTypeFromModule(module) {
