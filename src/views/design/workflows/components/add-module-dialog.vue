@@ -210,7 +210,10 @@
                 </el-select>
               </div>
 
-              <div class="workflow-dialog-field">
+              <div
+                v-if="!isPreflightBuiltinMode"
+                class="workflow-dialog-field"
+              >
                 <label>一次性生成图片数量</label>
                 <el-input-number
                   v-model="preflightForm.count"
@@ -221,7 +224,10 @@
                 />
               </div>
 
-              <div class="workflow-dialog-field">
+              <div
+                v-if="!isPreflightBuiltinMode"
+                class="workflow-dialog-field"
+              >
                 <label>用户可选图片数量</label>
                 <el-input-number
                   v-model="preflightForm.selectableCount"
@@ -597,7 +603,7 @@ function buildPreflightModuleDefinition() {
       || isPreflightBuiltinMode.value
     )
       ? {
-          count: preflightForm.count,
+          count: resolvePreflightGenerateCount(),
           aspectRatio: preflightForm.aspectRatio,
           resolution: preflightForm.resolution,
           modelSelectable: baseModule?.generate?.modelSelectable ?? true,
@@ -784,8 +790,8 @@ function buildPreflightOutputDefinition() {
     }
   }
 
-  const selectableCount = normalizePreflightSelectableCount(preflightForm.selectableCount)
-  const isSingle = selectableCount === 1
+  const selectableCount = resolvePreflightSelectableCountForSave()
+  const isSingle = !isPreflightBuiltinMode.value && selectableCount === 1
   return {
     valueType: 'image_list',
     selectionMode: isSingle ? 'single' : 'multi',
@@ -810,6 +816,16 @@ function buildPreflightUiDefinition() {
 
   delete ui.builtinTemplateKey
   return Object.keys(ui).length ? ui : undefined
+}
+
+function resolvePreflightGenerateCount() {
+  if (isPreflightBuiltinMode.value) return 1
+  return Math.max(1, Number(preflightForm.count) || 1)
+}
+
+function resolvePreflightSelectableCountForSave() {
+  if (isPreflightBuiltinMode.value) return 1
+  return normalizePreflightSelectableCount(preflightForm.selectableCount)
 }
 
 function buildAutomationModuleDefinition() {
@@ -1040,8 +1056,8 @@ function createPreflightDialogStateFromModule(module) {
     allowManualUpload: module.output.allowManualUpload !== false,
     aspectRatio: module.generate?.aspectRatio || '1:1',
     resolution: module.generate?.resolution || '1K',
-    count: Math.max(1, Number(module.generate?.count) || 1),
-    selectableCount: resolvePreflightSelectableCountFromModule(module),
+    count: isBuiltinModule ? 1 : Math.max(1, Number(module.generate?.count) || 1),
+    selectableCount: isBuiltinModule ? 1 : resolvePreflightSelectableCountFromModule(module),
   }
 }
 
@@ -1119,6 +1135,8 @@ watch(
       preflightForm.dependencyIds = []
       preflightForm.prompt = getBuiltinPreflightPromptTemplate(value)
       preflightForm.fields = createBuiltinPreflightDraftFields(value)
+      preflightForm.count = 1
+      preflightForm.selectableCount = 1
       return
     }
 

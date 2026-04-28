@@ -1,5 +1,4 @@
 <template>
-  <div class="workflow-quick-sku-config">
     <div class="workflow-quick-sku-head">
       <div>
         <h4>颜色组合</h4>
@@ -43,7 +42,10 @@
       <p v-if="understandText && !understanding">识别结果：{{ understandText }}</p>
     </div>
 
-    <div class="workflow-quick-sku-table-wrap">
+    <div
+      v-if="colorColumns.length"
+      class="workflow-quick-sku-table-wrap"
+    >
       <el-table
         :data="rows"
         border
@@ -116,8 +118,17 @@
         </el-table-column>
       </el-table>
     </div>
+    <div
+      v-else
+      class="workflow-quick-sku-empty"
+    >
+      上传平铺图并识别颜色后，可在这里组合 SKU
+    </div>
 
-    <div class="workflow-quick-sku-batch">
+    <div
+      v-if="colorColumns.length"
+      class="workflow-quick-sku-batch"
+    >
       <el-button
         type="primary"
         plain
@@ -129,7 +140,6 @@
         一次性生成 {{ batchCount }} 种组合
       </el-button>
     </div>
-  </div>
 </template>
 
 <script setup>
@@ -313,6 +323,20 @@ function hasRowValue(row) {
 .workflow-quick-sku-table-wrap {
   width: 100%;
   overflow: hidden;
+}
+
+.workflow-quick-sku-empty {
+  min-height: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  background: #f8fafc;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.6;
+  text-align: center;
 }
 
 .workflow-quick-sku-table-wrap :deep(.el-select) {

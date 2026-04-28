@@ -81,7 +81,6 @@
           :understanding="activeModuleState.tileSplitUnderstanding"
           :understand-text="activeModuleState.tileSplitUnderstandText"
           :detected-count="activeModuleState.tileSplitDetectedCount"
-          :manual-count="activeModuleState.tileSplitManualCount"
           :understand-error="activeModuleState.tileSplitUnderstandError"
           :can-understand="activeTileSplitCanUnderstand"
           :readonly="props.readonly"
@@ -90,7 +89,6 @@
           @update:index-input="value => handleTileSplitRegenerateIndexInput(activeModuleState, value)"
           @index-blur="handleTileSplitRegenerateIndexBlur(activeModuleState)"
           @update:prompt-append="value => activeModuleState.tileSplitRegeneratePromptAppend = value"
-          @update:manual-count="value => handleTileSplitManualCountInput(activeModuleState, value)"
           @reunderstand="handleTileSplitReunderstand(activeModule)"
         />
 
@@ -340,7 +338,7 @@ const activeGenerateButtonText = computed(() => {
 
 const activeResultSectionTitle = computed(() => {
   if (!activeModule.value) return ''
-  if (activeModule.value.output.selectionMode === 'none') return '结果区'
+  if (resolveOutputSelectionMode(activeModule.value) === 'none') return '结果区'
   return `结果区 · ${getOutputSelectionModeLabel(activeModule.value)}`
 })
 
@@ -634,10 +632,6 @@ function ensureModuleStateRuntimeDefaults(state, module) {
     state.tileSplitDetectedCount = 0
   }
 
-  if (typeof state.tileSplitManualCount !== 'number') {
-    state.tileSplitManualCount = 0
-  }
-
   if (typeof state.tileSplitUnderstandText !== 'string') {
     state.tileSplitUnderstandText = ''
   }
@@ -695,7 +689,6 @@ function ensureModuleStateRuntimeDefaults(state, module) {
     state.tileSplitRegenerateIndexInput = ''
     state.tileSplitRegeneratePromptAppend = ''
     state.tileSplitDetectedCount = 0
-    state.tileSplitManualCount = 0
     state.tileSplitUnderstandText = ''
     state.tileSplitUnderstandError = ''
     state.tileSplitUnderstanding = false
@@ -815,7 +808,7 @@ function getModuleSelectedOutputImages(module) {
 }
 
 function getModulePreviewImages(module) {
-  if (module.output.selectionMode === 'none') {
+  if (resolveOutputSelectionMode(module) === 'none') {
     return getModuleOutputImages(module)
   }
 
@@ -835,7 +828,7 @@ function hasSelectedModuleOutputImages(module) {
 }
 
 function hasModulePendingSelection(module) {
-  return module.output.selectionMode !== 'none'
+  return resolveOutputSelectionMode(module) !== 'none'
     && getModuleOutputImages(module).length > 0
     && !hasSelectedModuleOutputImages(module)
 }
@@ -908,22 +901,31 @@ function isFieldUploadBusy(moduleId, field) {
 function resolveOutputMaxItems(module) {
   if (isTileSplitBuiltinModule(module)) {
     const state = getModuleState(module.id)
-    const manualCount = normalizeTileSplitCount(state?.tileSplitManualCount)
-    if (manualCount > 0) {
-      return manualCount
-    }
-
     const detectedCount = normalizeTileSplitCount(state?.tileSplitDetectedCount)
     if (Number.isFinite(detectedCount) && detectedCount > 0) {
       return detectedCount
     }
   }
 
+  if (isQuickSkuBuiltinModule(module)) {
+    return resolveQuickSkuOutputCount(getModuleState(module.id))
+  }
+
   return Math.max(1, Number(module.generate?.count) || 1)
 }
 
+function resolveOutputSelectionMode(module) {
+  if (module.output.selectionMode === 'none') return 'none'
+  if (isTileSplitBuiltinModule(module) || isQuickSkuBuiltinModule(module)) return 'multi'
+  return module.output.selectionMode
+}
+
 function resolveOutputSelectableCount(module) {
-  if (module.output.selectionMode === 'none') return 0
+  if (resolveOutputSelectionMode(module) === 'none') return 0
+
+  if (isTileSplitBuiltinModule(module) || isQuickSkuBuiltinModule(module)) {
+    return resolveOutputMaxItems(module)
+  }
 
   const configuredCount = Number(module.output.selectableCount)
 
@@ -931,7 +933,7 @@ function resolveOutputSelectableCount(module) {
     return Math.max(1, configuredCount)
   }
 
-  if (module.output.selectionMode === 'single') {
+  if (resolveOutputSelectionMode(module) === 'single') {
     return 1
   }
 
@@ -948,7 +950,6 @@ function isQuickSkuTileField(module, field) {
 
 function resetTileSplitUnderstandState(state) {
   state.tileSplitDetectedCount = 0
-  state.tileSplitManualCount = 0
   state.tileSplitUnderstandText = ''
   state.tileSplitUnderstandError = ''
   state.tileSplitUnderstanding = false
@@ -965,12 +966,9 @@ function normalizeTileSplitCount(value) {
   return Math.floor(numeric)
 }
 
-async function understandTileSplitImage(module, image, options = {}) {
+async function understandTileSplitImage(module, image) {
   const state = getModuleState(module.id)
   if (!(image?.file instanceof File)) {
-    if (options.resetManualCount) {
-      state.tileSplitManualCount = 0
-    }
     state.tileSplitDetectedCount = 0
     state.tileSplitUnderstandText = ''
     state.tileSplitUnderstandError = '平铺图缺少可识别的本地文件'
@@ -999,15 +997,11 @@ async function understandTileSplitImage(module, image, options = {}) {
 
     state.tileSplitUnderstandText = understandText
     state.tileSplitDetectedCount = detectedCount
-    state.tileSplitManualCount = detectedCount
     state.tileSplitUnderstandError = detectedCount ? '' : '未识别到商品数量'
   } catch (error) {
     if (state.tileSplitUnderstandToken !== token) return
 
     state.tileSplitDetectedCount = 0
-    if (options.resetManualCount) {
-      state.tileSplitManualCount = 0
-    }
     state.tileSplitUnderstandText = ''
     state.tileSplitUnderstandError = error instanceof Error
       ? error.message || '平铺图数量识别失败'
@@ -1017,11 +1011,6 @@ async function understandTileSplitImage(module, image, options = {}) {
       state.tileSplitUnderstanding = false
     }
   }
-}
-
-function handleTileSplitManualCountInput(state, value) {
-  if (!state) return
-  state.tileSplitManualCount = normalizeTileSplitCount(value)
 }
 
 function handleTileSplitReunderstand(module) {
@@ -1100,6 +1089,14 @@ function getQuickSkuGeneratableRows(state) {
       promptItems: buildQuickSkuPromptItems(row),
     }))
     .filter(item => item.promptItems.length)
+}
+
+function resolveQuickSkuOutputCount(state) {
+  const addedRowCount = Array.isArray(state?.quickSkuRows)
+    ? Math.max(state.quickSkuRows.length - 1, 0)
+    : 0
+
+  return Math.max(1, addedRowCount)
 }
 
 function getQuickSkuInputAssets(module) {
@@ -1532,13 +1529,14 @@ function syncOutputSelection(module, state = getModuleState(module.id), options 
   const availableIds = new Set(state.outputImages.map(image => image.id))
   const currentSelectedIds = state.selectedOutputImageIds.filter(id => availableIds.has(id))
   const selectableCount = resolveOutputSelectableCount(module)
+  const selectionMode = resolveOutputSelectionMode(module)
 
-  if (module.output.selectionMode === 'none') {
+  if (selectionMode === 'none') {
     state.selectedOutputImageIds = []
     return
   }
 
-  if (module.output.selectionMode === 'single') {
+  if (selectionMode === 'single') {
     if (currentSelectedIds.length) {
       state.selectedOutputImageIds = [currentSelectedIds[0]]
       return
@@ -1558,12 +1556,13 @@ function isOutputImageSelected(module, imageId) {
 }
 
 function toggleOutputImageSelection(module, imageId) {
-  if (module.output.selectionMode === 'none' || isModuleOutputUploadBusy(module)) return
+  const selectionMode = resolveOutputSelectionMode(module)
+  if (selectionMode === 'none' || isModuleOutputUploadBusy(module)) return
 
   const state = getModuleState(module.id)
   const selectableCount = resolveOutputSelectableCount(module)
 
-  if (module.output.selectionMode === 'single') {
+  if (selectionMode === 'single') {
     state.selectedOutputImageIds = [imageId]
     return
   }
@@ -1586,15 +1585,16 @@ function toggleOutputImageSelection(module, imageId) {
 }
 
 function getOutputSelectionModeLabel(module) {
-  if (module.output.selectionMode === 'single') return '单选结果'
-  if (module.output.selectionMode === 'multi') return `最多选择 ${resolveOutputSelectableCount(module)} 张`
+  const selectionMode = resolveOutputSelectionMode(module)
+  if (selectionMode === 'single') return '单选结果'
+  if (selectionMode === 'multi') return `最多选择 ${resolveOutputSelectableCount(module)} 张`
   return '无需选图'
 }
 
 function getOutputSelectionActionText(module, imageId) {
   if (!isOutputImageSelected(module, imageId)) {
     if (
-      module.output.selectionMode === 'multi'
+      resolveOutputSelectionMode(module) === 'multi'
       && getModuleState(module.id).selectedOutputImageIds.length >= resolveOutputSelectableCount(module)
     ) {
       return '已达上限'
@@ -1603,7 +1603,7 @@ function getOutputSelectionActionText(module, imageId) {
     return '选中'
   }
 
-  return module.output.selectionMode === 'multi' ? '已选中' : '当前选中'
+  return resolveOutputSelectionMode(module) === 'multi' ? '已选中' : '当前选中'
 }
 
 function buildModuleCardMeta(module) {
@@ -1616,7 +1616,7 @@ function buildModuleCardMeta(module) {
   const totalCount = getModuleOutputImages(module).length
   const selectedCount = getModuleSelectedOutputImages(module).length
 
-  if (module.output.selectionMode !== 'none' && totalCount) {
+  if (resolveOutputSelectionMode(module) !== 'none' && totalCount) {
     const selectableCount = resolveOutputSelectableCount(module)
     return `${selectedCount ? `已选 ${selectedCount} / ${selectableCount}` : `待选图 / ${selectableCount}`} · ${dependencyText}`
   }
@@ -1719,7 +1719,7 @@ function enqueueFieldImageUpload(moduleId, field, rawFile) {
   const module = preflightModules.value.find(item => item.id === moduleId)
   if (isTileSplitTileField(module, field)) {
     resetTileSplitUnderstandState(state)
-    void understandTileSplitImage(module, previewImage, { resetManualCount: true })
+    void understandTileSplitImage(module, previewImage)
   }
 
   if (isQuickSkuTileField(module, field)) {

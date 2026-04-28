@@ -15,19 +15,6 @@
         </div>
 
         <div class="workflow-builtin-count-tools">
-          <label class="workflow-builtin-count-field">
-            <span>颜色数量</span>
-            <el-input-number
-              :model-value="manualCount || undefined"
-              :disabled="readonly || generating || understanding"
-              :min="1"
-              :step="1"
-              controls-position="right"
-              placeholder="请输入数量"
-              @update:model-value="value => emit('update:manualCount', value)"
-            />
-          </label>
-
           <el-button
             plain
             :icon="Refresh"
@@ -49,7 +36,7 @@
         >
           <span v-if="understanding">正在识别平铺图数量...</span>
           <span v-else-if="detectedCount">已识别 {{ detectedCount }} 个商品</span>
-          <span v-else-if="understandError">{{ understandError }}，可手动输入数量</span>
+          <span v-else-if="understandError">{{ understandError }}</span>
           <span v-else>上传平铺图后自动识别商品数量</span>
           <p v-if="understandText && !understanding">识别结果：{{ understandText }}</p>
         </div>
@@ -126,10 +113,6 @@ defineProps({
     type: Number,
     default: 0,
   },
-  manualCount: {
-    type: Number,
-    default: 0,
-  },
   understandError: {
     type: String,
     default: '',
@@ -153,7 +136,6 @@ const emit = defineEmits([
   'update:indexInput',
   'index-blur',
   'update:promptAppend',
-  'update:manualCount',
   'reunderstand',
 ])
 </script>
@@ -181,27 +163,9 @@ const emit = defineEmits([
 
 .workflow-builtin-count-tools {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   gap: 10px;
   margin-top: 10px;
-}
-
-.workflow-builtin-count-field {
-  min-width: 0;
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.workflow-builtin-count-field span {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-secondary);
-}
-
-.workflow-builtin-count-field :deep(.el-input-number) {
-  width: 100%;
 }
 
 .workflow-builtin-understand {

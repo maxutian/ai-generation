@@ -58,12 +58,12 @@ interface PreflightModuleDefinition extends WorkflowModuleBase {
 
 `output.selectableCount` 可以大于单次 `generate.count`，并直接决定 `selected` / `selected_list` 两类下游可消费通道的行为。
 
-编辑器里，前置模块通过“基本信息”中的“模块类型”选择图片或文字模式：
+编辑器里，前置模块通过“基本信息”中的“模块类型”选择图片、文字或前端内置模式：
 
 - 图片模式保留输入信息配置，输出能力固定支持生成结果图和直接上传输出图，即 `output.supportsGeneration: true`、`output.allowManualUpload: true`
 - 文字模式隐藏输入信息，`forms` 只保存一个 `bindKey: 'output_text'` 的文字输出框，不携带图片生成配置
 
-前置模块也可以通过 `ui.builtinTemplateKey` 标记前端内置模板。内置模板不接模板广场，不开放内部 prompt 编辑，弹窗只展示该模板允许配置的外层字段。
+前置模块也可以通过 `ui.builtinTemplateKey` 标记前端内置模板。内置模板不接模板广场，不开放内部 prompt、动态输入项、`generate.count` 或 `output.selectableCount` 编辑；弹窗只展示该模板允许配置的外层字段。保存时内置模板的 `generate.count` 与 `output.selectableCount` 默认写入 `1`，运行态再按模板规则派生真实数量。
 
 当前内置模板包括 `tile-split`（平铺图拆分）和 `quick-sku`（快速SKU图）。
 
@@ -73,8 +73,8 @@ interface PreflightModuleDefinition extends WorkflowModuleBase {
 - `bindings` 固定为空，不消费其它前置模块输出
 - `prompt.template` 保存默认 prompt，`prompt.strategy` 为 `index-loop`
 - 运行态参考图顺序固定为平铺图在前、单个参考图在后
-- 运行态上传 `tile_image` 后调用 `/api/v1/imagen/understand`，携带 `presetId: 9` 识别平铺图里的商品数量，并把手动数量输入框默认填为识别数量
-- 运行态支持“重新识别”和手动修正颜色数量；批量生成时优先按手动数量调用按序号构造的 prompt，其次使用识别数量，识别失败时回退 `generate.count`；单张重生成时用用户填写的序号和追加要求构造 prompt，并把结果追加到当前输出列表
+- 运行态上传 `tile_image` 后调用 `/api/v1/imagen/understand`，携带 `presetId: 9` 识别平铺图里的商品数量
+- 运行态支持“重新识别”；批量生成数量和可选数量优先使用识别出的商品数，识别失败时回退默认值 `1`；单张重生成时用用户填写的序号和追加要求构造 prompt，并把结果追加到当前输出列表
 
 `quick-sku`：
 
@@ -87,6 +87,7 @@ interface PreflightModuleDefinition extends WorkflowModuleBase {
 - 用户可以重新识别、添加组合行、删除组合行，并在任意列留空；单行生成时把识别到的默认颜色组合和当前表格行的新颜色组合写入 prompt，生成结果追加到当前模块输出列表
 - 单行生成使用行级 loading，只锁定当前行，其它组合行仍可继续点击生成
 - 表格下方的“一次性生成 n 种组合”会生成除第一行外所有有值组合；批量生成和单行生成互斥，批量中禁用单行生成，任一单行生成中禁用批量生成
+- 运行态的一次生成数量和可选数量跟随用户新增组合行数量变化；没有新增组合行时默认为 `1`
 
 ### 2.2 automation
 
@@ -208,8 +209,8 @@ type BindingOutputKey = 'selected' | 'selected_list' | 'all_results' | 'text'
 
 补充约束：
 
-- `selectedOutputImages` 的最大长度受上游模块 `output.selectableCount` 限制
-- 仅当上游模块 `output.selectableCount === 1` 时，`selected` 才是精确单图输出
+- `selectedOutputImages` 的最大长度默认受上游模块 `output.selectableCount` 限制；内置模块使用运行态派生数量作为上限
+- 仅当上游模块固定 `output.selectableCount === 1` 时，`selected` 才是精确单图输出
 
 如果上游模块被删除，下游 binding 不会被自动清空，而是继续保留并显示“已删除”状态，等待用户修复。
 
