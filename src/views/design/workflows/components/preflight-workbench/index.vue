@@ -179,13 +179,13 @@
       v-if="previewVisible"
       :url-list="previewUrlList"
       :initial-index="previewIndex"
-      @close="previewVisible = false"
+      @close="closeImagePreview"
     />
   </div>
 </template>
 
 <script setup>
-import { computed, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Picture } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/store/auth'
@@ -194,7 +194,9 @@ import PreflightModuleTabs from './preflight-module-tabs.vue'
 import PreflightResultSection from './preflight-result-section.vue'
 import QuickSkuConfig from './quick-sku-config.vue'
 import TileSplitConfig from './tile-split-config.vue'
+import { usePreflightClipboardPaste } from '../../hooks/use-preflight-clipboard-paste'
 import { usePreflightGeneration } from '../../hooks/use-preflight-generation'
+import { usePreflightImagePreview } from '../../hooks/use-preflight-image-preview'
 import { usePreflightModuleState } from '../../hooks/use-preflight-module-state'
 import { useQuickSkuPreflight } from '../../hooks/use-quick-sku-preflight'
 import { useTileSplitPreflight } from '../../hooks/use-tile-split-preflight'
@@ -242,10 +244,6 @@ const props = defineProps({
 const emit = defineEmits(['edit-module', 'delete-module', 'add-to-confirmation', 'runtime-state-change'])
 
 const activeModuleId = ref('')
-const previewVisible = ref(false)
-const previewUrlList = ref([])
-const previewIndex = ref(0)
-const pasteUploadTarget = ref(null)
 const authStore = useAuthStore()
 let uploadManager = null
 
@@ -344,6 +342,21 @@ const {
   removeOutputImage,
 } = uploadManager
 
+const { rememberPasteUploadTarget } = usePreflightClipboardPaste({
+  activeInputFields: () => activeInputFields.value,
+  activeModule: () => activeModule.value,
+  canAppendFieldImages,
+  canAppendOutputImages,
+  enqueueFieldImageUpload,
+  enqueueOutputImageUpload,
+  isFieldUploadBusy,
+  isImageField,
+  isModuleOutputUploadBusy,
+  modules: () => preflightModules.value,
+  preparePastedImageFile,
+  readonly: () => props.readonly,
+})
+
 const activeModule = computed(() =>
   preflightModules.value.find(module => module.id === activeModuleId.value) || preflightModules.value[0] || null,
 )
@@ -359,6 +372,16 @@ const activeTextOutputField = computed(() =>
 const activeInputFields = computed(() =>
   activeModule.value ? getInputFields(activeModule.value) : [],
 )
+
+const {
+  closeImagePreview,
+  openImagePreview,
+  previewIndex,
+  previewUrlList,
+  previewVisible,
+} = usePreflightImagePreview({
+  normalizePreviewImageList,
+})
 
 const showActiveGenerateAction = computed(() =>
   Boolean(
@@ -497,22 +520,6 @@ watch(
   },
   { immediate: true },
 )
-
-onMounted(() => {
-  document.addEventListener('paste', handlePaste)
-})
-
-onActivated(() => {
-  document.addEventListener('paste', handlePaste)
-})
-
-onDeactivated(() => {
-  document.removeEventListener('paste', handlePaste)
-})
-
-onUnmounted(() => {
-  document.removeEventListener('paste', handlePaste)
-})
 
 function isPreflightModule(module) {
   return module.type === 'preflight'
@@ -687,108 +694,6 @@ function hasBlockingUploadsForModule(module) {
   return getModuleBlockingUploadCount(module) > 0
 }
 
-function rememberPasteUploadTarget(target) {
-  if (props.readonly) return
-  pasteUploadTarget.value = target
-}
-
-function isPasteUploadTargetAvailable(target) {
-  if (!target || !activeModule.value || target.moduleId !== activeModule.value.id) {
-    return false
-  }
-
-  if (target.type === 'output') {
-    return !props.readonly
-      && activeModule.value.output.allowManualUpload
-      && canAppendOutputImages(activeModule.value)
-      && !isModuleOutputUploadBusy(activeModule.value)
-  }
-
-  if (target.type === 'field') {
-    const field = activeInputFields.value.find(item => item.id === target.fieldId)
-    return !props.readonly
-      && Boolean(field)
-      && isImageField(field)
-      && canAppendFieldImages(activeModule.value.id, field)
-      && !isFieldUploadBusy(activeModule.value.id, field)
-  }
-
-  return false
-}
-
-function getDefaultPasteUploadTarget() {
-  if (props.readonly || !activeModule.value) return null
-
-  const firstField = activeInputFields.value.find(field =>
-    isImageField(field)
-    && canAppendFieldImages(activeModule.value.id, field)
-    && !isFieldUploadBusy(activeModule.value.id, field),
-  )
-
-  if (firstField) {
-    return {
-      type: 'field',
-      moduleId: activeModule.value.id,
-      fieldId: firstField.id,
-    }
-  }
-
-  if (
-    activeModule.value.output.allowManualUpload
-    && canAppendOutputImages(activeModule.value)
-    && !isModuleOutputUploadBusy(activeModule.value)
-  ) {
-    return {
-      type: 'output',
-      moduleId: activeModule.value.id,
-    }
-  }
-
-  return null
-}
-
-function resolvePasteUploadTarget() {
-  if (isPasteUploadTargetAvailable(pasteUploadTarget.value)) {
-    return pasteUploadTarget.value
-  }
-
-  const fallbackTarget = getDefaultPasteUploadTarget()
-  if (fallbackTarget) {
-    pasteUploadTarget.value = fallbackTarget
-  }
-
-  return fallbackTarget
-}
-
-async function handlePaste(e) {
-  const items = Array.from(e.clipboardData?.items || [])
-  const imageItems = items.filter(item => item.type.startsWith('image/'))
-  if (!imageItems.length) return
-
-  const target = resolvePasteUploadTarget()
-  if (!target) return
-  const targetModule = preflightModules.value.find(module => module.id === target.moduleId)
-  if (!targetModule) return
-
-  e.preventDefault()
-
-  for (const [index, item] of imageItems.entries()) {
-    const file = item.getAsFile()
-    if (!file) continue
-
-    const rawFile = await preparePastedImageFile(file, index)
-
-    if (target.type === 'field') {
-      const field = targetModule.forms.find(item => item.id === target.fieldId)
-      if (!field) continue
-      await enqueueFieldImageUpload(target.moduleId, field, rawFile)
-      continue
-    }
-
-    await enqueueOutputImageUpload(target.moduleId, rawFile, targetModule)
-  }
-}
-
 function syncOutputSelection(module, state = getModuleState(module.id), options = {}) {
   const autoSelectFirst = Boolean(options.autoSelectFirst)
   const availableIds = new Set(state.outputImages.map(image => image.id))
@@ -907,18 +812,6 @@ function handleAddModuleOutputsToConfirmation(module) {
   if (!materials.length) return
 
   emit('add-to-confirmation', materials)
-}
-
-function openImagePreview(list, targetId) {
-  const previewList = normalizePreviewImageList(list)
-  if (!previewList.length) return
-
-  previewUrlList.value = previewList.map(item => item.url)
-  previewIndex.value = Math.max(
-    previewList.findIndex(item => item.id === targetId),
-    0,
-  )
-  previewVisible.value = true
 }
 
 function buildModuleSummary(module) {

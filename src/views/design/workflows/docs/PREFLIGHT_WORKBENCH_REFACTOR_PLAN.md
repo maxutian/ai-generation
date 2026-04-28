@@ -36,6 +36,7 @@
 - 2026-04-28：已完成 M3，新增 `src/views/design/workflows/hooks/use-preflight-upload-manager.js`，承接上传状态、字段/输出上传队列、图片压缩预处理、OSS 替换、失败清理和上传中计数；Tile Split / Quick SKU 的识别触发继续通过页面回调注入。
 - 2026-04-28：已完成 M4，新增 `src/views/design/workflows/hooks/use-tile-split-preflight.js` 和 `src/views/design/workflows/hooks/use-quick-sku-preflight.js`，承接 Tile Split / Quick SKU 的识别、专属状态变更、行操作、内置生成参数构造和生成执行；主组件只保留通用运行态和页面接线。
 - 2026-04-28：已完成 M5，新增 `src/views/design/workflows/hooks/use-preflight-generation.js`，统一承接默认模块生成、生成中进度、积分刷新、错误提示和策略分发；Tile Split / Quick SKU 通过策略入口接入，主组件不再直接 import `generateMultiple`。
+- 2026-04-28：已完成 M6，新增 `src/views/design/workflows/hooks/use-preflight-clipboard-paste.js` 和 `src/views/design/workflows/hooks/use-preflight-image-preview.js`，承接粘贴目标解析、`paste` 事件注册/注销和图片预览状态；主组件移除对应的 refs、lifecycle 和 handler。
 - 2026-04-28：`pnpm run build` 已通过。构建仍保留 Vite CJS API deprecation、动态/静态混合导入和 chunk size 体积警告，均为当前仓库既有构建警告。
 
 ### M0: 基线与计划文档
