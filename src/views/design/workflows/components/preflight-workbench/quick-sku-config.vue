@@ -2,7 +2,7 @@
     <div class="workflow-quick-sku-head">
       <div>
         <h4>颜色组合</h4>
-        <p>按平铺图从左到右、从上到下识别颜色，每一行生成一张 SKU 图。</p>
+        <p>第一行可手动修正基准色值，下面每一行按序号选择要套用的商品颜色位置。</p>
       </div>
 
       <div class="workflow-quick-sku-actions">
@@ -59,7 +59,7 @@
           align="center"
         >
           <template #default="{ $index }">
-            {{ $index + 1 }}
+            {{ $index === 0 ? '基准' : $index + 1 }}
           </template>
         </el-table-column>
 
@@ -70,7 +70,15 @@
           min-width="128"
         >
           <template #default="{ row, $index }">
+            <el-input
+              v-if="$index === 0"
+              :model-value="row.values?.[columnIndex] || ''"
+              :disabled="isBaseRowCellDisabled()"
+              placeholder="请输入色值"
+              @update:model-value="value => emit('update-cell', { rowId: row.id, columnIndex, value })"
+            />
             <el-select
+              v-else
               :model-value="row.values?.[columnIndex] || ''"
               :disabled="isCellDisabled(row, $index)"
               clearable
@@ -79,10 +87,10 @@
               @update:model-value="value => emit('update-cell', { rowId: row.id, columnIndex, value })"
             >
               <el-option
-                v-for="color in colorOptions"
-                :key="color"
-                :label="color"
-                :value="color"
+                v-for="option in referenceOptions"
+                :key="option.value"
+                :label="option.label"
+                :value="option.value"
               />
             </el-select>
           </template>
@@ -208,8 +216,14 @@ const emit = defineEmits([
 ])
 
 const colorColumns = computed(() => props.colors.map((_, index) => index))
-const colorOptions = computed(() =>
-  Array.from(new Set(props.colors.map(color => String(color || '').trim()).filter(Boolean))),
+const referenceOptions = computed(() =>
+  props.colors.map((color, index) => {
+    const labelText = String(color || '').trim()
+    return {
+      value: String(index + 1),
+      label: labelText ? `序号 ${index + 1} · ${labelText}` : `序号 ${index + 1}`,
+    }
+  }),
 )
 const hasSingleRowGenerating = computed(() => props.generatingRowIds.length > 0)
 const isBatchGenerateDisabled = computed(() =>
@@ -224,12 +238,15 @@ function isRowGenerating(rowId) {
   return Boolean(rowId && props.generatingRowIds.includes(rowId))
 }
 
+function isBaseRowCellDisabled() {
+  return props.readonly || props.understanding || props.generating
+}
+
 function isCellDisabled(row, rowIndex) {
-  return rowIndex === 0
-    || props.readonly
+  return props.readonly
     || props.batchGenerating
     || isRowGenerating(row?.id)
-    || !colorOptions.value.length
+    || !referenceOptions.value.length
 }
 
 function isGenerateDisabled(row, rowIndex) {

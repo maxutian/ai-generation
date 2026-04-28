@@ -149,12 +149,17 @@ export function isQuickSkuRowGenerating(state, rowId) {
 export function getQuickSkuGeneratableRows(state) {
   if (!state) return []
 
+  const baseRowValues = normalizeQuickSkuRowValues(
+    state.quickSkuRows?.[0]?.values,
+    state.quickSkuColors.length,
+  )
+
   return state.quickSkuRows
     .slice(1)
     .map((row, index) => ({
       row,
       rowIndex: index + 1,
-      promptItems: buildQuickSkuPromptItems(row),
+      promptItems: buildQuickSkuPromptItems(row, baseRowValues),
     }))
     .filter(item => item.promptItems.length)
 }
@@ -167,14 +172,27 @@ export function resolveQuickSkuOutputCount(state) {
   return Math.max(1, addedRowCount)
 }
 
-export function buildQuickSkuPromptItems(row) {
+export function buildQuickSkuPromptItems(row, baseRowValues = []) {
   return normalizeQuickSkuRowValues(row?.values, row?.values?.length || 0)
-    .map((color, index) => ({ index: index + 1, color }))
-    .filter(item => item.color)
+    .map((selectedSourceIndex, index) => {
+      const sourceIndex = Number(selectedSourceIndex)
+      if (!Number.isInteger(sourceIndex) || sourceIndex < 1 || sourceIndex > baseRowValues.length) {
+        return null
+      }
+
+      return {
+        index: index + 1,
+        sourceIndex,
+        color: String(baseRowValues[sourceIndex - 1] || '').trim(),
+      }
+    })
+    .filter(Boolean)
 }
 
 export function getQuickSkuCombinationLabel(promptItems = []) {
-  return promptItems.map(item => `${item.index}:${item.color}`).join('、')
+  return promptItems
+    .map(item => `${item.index}->${item.sourceIndex}${item.color ? `(${item.color})` : ''}`)
+    .join('、')
 }
 
 export function getModuleResultBadge(module, image, index) {

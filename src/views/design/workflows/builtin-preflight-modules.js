@@ -8,8 +8,8 @@ export const TILE_SPLIT_REFERENCE_FIELD_KEY = 'reference_image'
 export const QUICK_SKU_BUILTIN_TEMPLATE_KEY = 'quick-sku'
 export const QUICK_SKU_MODULE_TYPE_VALUE = QUICK_SKU_BUILTIN_TEMPLATE_KEY
 export const BUILTIN_PREFLIGHT_SELECTABLE_COUNT_DEFAULT = 99
-export const QUICK_SKU_PROMPT_DEFAULT_COLORS_TOKEN = '{{defaultColors}}'
-export const QUICK_SKU_PROMPT_COLORS_TOKEN = '{{colors}}'
+export const QUICK_SKU_PROMPT_MAPPINGS_TOKEN = '{{mappings}}'
+export const QUICK_SKU_PROMPT_FINAL_COLORS_TOKEN = '{{finalColors}}'
 export const QUICK_SKU_PROMPT_STRATEGY = 'sku-combination'
 export const QUICK_SKU_UNDERSTAND_PRESET_ID = 9
 export const QUICK_SKU_TILE_FIELD_KEY = 'tile_image'
@@ -36,7 +36,16 @@ export const TILE_SPLIT_DRAFT_FIELDS = [
   },
 ]
 
-export const QUICK_SKU_PROMPT_TEMPLATE = `平铺图按照从左到右从上到下的顺序，颜色依次为${QUICK_SKU_PROMPT_DEFAULT_COLORS_TOKEN},现在根据新的颜色组合: ${QUICK_SKU_PROMPT_COLORS_TOKEN}生成对应数量商品平铺图，要求保持原商品的所有细节，只按照相应颜色重新生成`
+export const QUICK_SKU_PROMPT_TEMPLATE = [
+  '任务：平铺图中的商品按从左到右、从上到下的顺序编号。',
+  `原图中商品序号与颜色的对应关系如下：${QUICK_SKU_PROMPT_MAPPINGS_TOKEN}。`,
+  `用户自定义的最终颜色组合为：${QUICK_SKU_PROMPT_FINAL_COLORS_TOKEN}。`,
+  '要求：',
+  '1. 根据上述颜色排列生成对应数量的商品平铺图。',
+  '2. 每个商品只替换为用户指定的最终颜色，其它商品细节、结构、材质、纹理、光影和构图保持不变。',
+  '3. 不要自行发挥新的颜色名称或额外色值。',
+  '4. 输出保持为平铺图，多商品数量与用户自定义的最终颜色组合数量一致。',
+].join('\n')
 
 export const QUICK_SKU_DRAFT_FIELDS = [
   {
@@ -167,28 +176,30 @@ export function buildTileSplitPrompt(index, promptAppend = '') {
     : basePrompt
 }
 
-export function buildQuickSkuPrompt(items = [], defaultColors = []) {
+export function buildQuickSkuPrompt(items = [], baseColors = []) {
   const normalizedItems = items
     .map(item => ({
       index: Math.max(1, Number(item?.index) || 1),
+      sourceIndex: Math.max(1, Number(item?.sourceIndex) || 0),
       color: String(item?.color || '').trim(),
     }))
-    .filter(item => item.color)
+    .filter(item => item.sourceIndex && item.color)
     .sort((left, right) => left.index - right.index)
-  const defaultColorsText = defaultColors
+  const normalizedBaseColors = baseColors
     .map(color => String(color || '').trim())
     .filter(Boolean)
-    .join('、') || '未识别'
-
-  const colorsText = normalizedItems.length
-    ? normalizedItems.map(item => `第${item.index}个商品为${item.color}`).join('、')
-    : '保持默认颜色组合'
+  const mappingsText = normalizedBaseColors.length
+    ? normalizedBaseColors.map((color, index) => `第${index + 1}个商品：${color}`).join('；')
+    : '未识别到原图颜色'
+  const finalColorsText = normalizedItems.length
+    ? normalizedItems.map(item => item.color).join('，')
+    : '保持默认颜色顺序'
 
   return QUICK_SKU_PROMPT_TEMPLATE
-    .split(QUICK_SKU_PROMPT_DEFAULT_COLORS_TOKEN)
-    .join(defaultColorsText)
-    .split(QUICK_SKU_PROMPT_COLORS_TOKEN)
-    .join(colorsText)
+    .split(QUICK_SKU_PROMPT_MAPPINGS_TOKEN)
+    .join(mappingsText)
+    .split(QUICK_SKU_PROMPT_FINAL_COLORS_TOKEN)
+    .join(finalColorsText)
 }
 
 export function normalizeTileSplitUnderstandText(result) {

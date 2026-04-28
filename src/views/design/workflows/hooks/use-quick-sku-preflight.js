@@ -169,7 +169,7 @@ export function useQuickSkuPreflight(options = {}) {
     const state = getModuleState(module.id)
     return Boolean(
       getInputAssets(module).tileImage
-      && state.quickSkuRows.some(row => buildQuickSkuPromptItems(row).length),
+      && getQuickSkuGeneratableRows(state).length,
     )
   }
 
@@ -212,7 +212,7 @@ export function useQuickSkuPreflight(options = {}) {
     if (state.quickSkuBatchGenerating || isQuickSkuRowGenerating(state, payload.rowId)) return
 
     const rowIndex = state.quickSkuRows.findIndex(row => row.id === payload.rowId)
-    if (rowIndex <= 0) return
+    if (rowIndex < 0) return
 
     const row = state.quickSkuRows[rowIndex]
     const values = normalizeQuickSkuRowValues(row.values, state.quickSkuColors.length)
@@ -224,6 +224,10 @@ export function useQuickSkuPreflight(options = {}) {
       ...row,
       values,
     })
+
+    if (rowIndex === 0) {
+      state.quickSkuColors = [...values]
+    }
   }
 
   async function generateRow(module, rowId) {
@@ -253,9 +257,9 @@ export function useQuickSkuPreflight(options = {}) {
     const row = state.quickSkuRows[rowIndex]
     if (!row) return
 
-    const promptItems = buildQuickSkuPromptItems(row)
+    const promptItems = buildQuickSkuPromptItems(row, state.quickSkuColors)
     if (!promptItems.length) {
-      ElMessage.warning('请至少选择一个颜色')
+      ElMessage.warning('请至少选择一个颜色序号')
       return
     }
 
@@ -362,7 +366,7 @@ export function useQuickSkuPreflight(options = {}) {
 
     const rowsToGenerate = getQuickSkuGeneratableRows(state)
     if (!rowsToGenerate.length) {
-      ElMessage.warning('请至少添加一个可生成的颜色组合')
+      ElMessage.warning('请至少添加一个可生成的颜色序号组合')
       return
     }
 
